@@ -1244,7 +1244,7 @@ const DID=(()=>{let d=store.get("jf_did");if(!d||!/^[A-Za-z0-9_-]{8,40}$/.test(d
 let MID=false,ME=null,PROG=[],SEENSET=new Set(),favs=JSON.parse(store.get("mb_favs")||"[]"),HOME=null,hls=null,timers=[],DET={},HC={},TAB="",TABS=[],SEC={},CAT="all";
 function h(t,a,...k){const el=document.createElement(t);for(const[n,v]of Object.entries(a||{})){if(n==="class")el.className=v;else if(n.startsWith("on"))el[n]=v;else if(v===true)el.setAttribute(n,"");else if(v!==false&&v!=null)el.setAttribute(n,v)}for(const c of k.flat())if(c!=null)el.append(c.nodeType?c:document.createTextNode(c));return el}
 const api=async(p,body)=>{const o={headers:{"X-Device":DID}},t=store.get("jf_token");if(t)o.headers.Authorization="Bearer "+t;
-  const cp=capToken();if(cp)o.headers["X-Captcha"]=cp;
+  const cp=capToken();if(cp)o.headers["X-Captcha"]=cp;if(window.JFApp){try{const vk=JFApp.vipKey();if(vk)o.headers["X-VIP-Key"]=vk}catch(e){}}
   if(body!==undefined){o.method="POST";o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
   const r=await fetch(BASE+p,o);
   if(!r.ok){let j={};try{j=await r.json()}catch(e){}const e=new Error(j.error||r.status);e.status=r.status;e.captcha=j.captcha;e.login=j.login;e.open=j.open;e.busy=j.busy;throw e}
@@ -1299,10 +1299,22 @@ async function mbResolve(id,slug,se,ep){
   const st=(pd.streams||pd.dash||[null])[0]||{};
   const ids=[...new Set([].concat(pd.streams||[],pd.dash||[]).map(x=>x&&x.id).filter(Boolean).map(String))].slice(0,8);
   return{items,cap:{id:st.id,fmt:st.format||"MP4",ids},dom}}
+function appSources(R,j){   /* ANDROID APP: video links that point to the app's own tiny server (127.0.0.1) */
+  const ref=R.dom+"/",out=[];
+  for(const x of R.items){const m3=x.u.split("?")[0].toLowerCase().indexOf(".m3u8")>=0,url=JFApp.url(x.u,ref),res=+x.res||0;
+    if(m3&&x.auto)out.push({kind:"hls",label:"Auto (HLS)",res:9999,url,raw:x.u,ref});
+    else out.push({kind:m3?"hls":"mp4",label:res+"p",res,url,raw:x.u,ref})}
+  out.sort((a,b)=>b.res-a.res);
+  return{has_resource:out.length>0,sources:out,note:out.length?null:"No stream was found for this title.",why:null,cap:(j&&j.cap)||R.cap,_domain:R.dom}}
 async function streamApi(id,slug,se,ep){const hj=window.Hls&&Hls.isSupported()?1:0,u="/api/stream/"+id+"?detail_path="+encodeURIComponent(slug)+"&se="+se+"&ep="+ep+(hj?"&hj=1":"");
   let useClient=!clientOff();
   for(let tries=0;;tries++){
     try{
+      if(window.JFApp&&JFApp.isApp()){   /* ANDROID APP: no relay. The phone asks MovieBox, Render only checks captcha / limits / VIP key, the app fetches the video itself */
+        const R=await Promise.race([mbResolve(id,slug,se,ep),new Promise((_,no)=>setTimeout(()=>no(new Error("MovieBox did not answer (timeout)")),15000))]);
+        if(!R||!R.items||!R.items.length)throw new Error("No stream was found for this title.");
+        const j=await api("/api/sign",{id:String(id),detail_path:slug,se,ep,hj,items:R.items,cap:R.cap});
+        return appSources(R,j)}
       if(useClient){
         let R=null;try{R=await Promise.race([mbResolve(id,slug,se,ep),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),9000))])}catch(e){R=null}
         if(R&&R.items.length){
@@ -1965,7 +1977,14 @@ async function watch(id,slug,se,ep){
   let resume=(sp&&sp.pos>10&&sp.dur-sp.pos>30?sp.pos:0)||+store.get(key)||0,cur=0,qSel=-1;
   const saveProg=ended=>{if(!ME||!video.duration||MIDS.has(String(id)))return;const r={sid:String(id),season:+se||0,episode:+ep||0,pos:ended?video.duration:video.currentTime,dur:video.duration,slug,name:d.title,poster_url:d.poster,rating:d.rating};
     api("/api/progress",r).then(()=>{const i=PROG.findIndex(x=>String(x.sid)===String(id));if(i>=0)PROG.splice(i,1);PROG.unshift(r);if(ended){SEENSET.add((+se||0)+":"+(+ep||0));applySeen()}}).catch(()=>{})};const mark=ended=>{if(!video.duration||!isFinite(video.duration))return;const pct=epProgSet(slug,+se||0,+ep||0,ended?video.duration:video.currentTime,video.duration,ended),bx=document.querySelector('.eps .ep[data-k="'+(+se||0)+":"+(+ep||0)+'"]');if(bx)setEpBox(bx,pct)};const tried=new Set();
-  dlb.onclick=async()=>{const x=src[cur];if(!x)return;const xu=new URL(x.fb||x.url,location.href);let raw=xu.searchParams.get("e")||xu.searchParams.get("u")||"",tk=xu.searchParams.get("t")||"";
+  dlb.onclick=async()=>{const x=src[cur];if(!x)return;if(window.JFApp&&JFApp.isApp()){   /* ANDROID APP: the app downloads the file itself (nothing goes through Render) */
+      if(!ME){dlMsg.textContent="Please sign in to download.";authModal();return}
+      if(x.kind==="hls"||!x.raw){dlMsg.textContent="Download is not available for this stream. Pick an MP4 quality.";return}
+      const nm=(title+" "+x.label).replace(/[^\w\- ]+/g,"").trim().replace(/ +/g,"_")||"video";
+      dlMsg.textContent="Download started. Progress is in the notification; the file goes to Downloads/JaatFlix.";
+      try{JFApp.download(x.raw,nm+".mp4",x.ref||"")}catch(e){dlMsg.textContent=e.message}
+      return}
+    const xu=new URL(x.fb||x.url,location.href);let raw=xu.searchParams.get("e")||xu.searchParams.get("u")||"",tk=xu.searchParams.get("t")||"";
     if(x.kind==="hls"&&hls&&hls.levels.length>1){const k=qSel>=0?qSel:hls.levels.reduce((b,l,i,a)=>l.height>a[b].height?i:b,0),L=hls.levels[k],lu=L&&(L.uri||(L.url&&L.url[0]));
       if(lu){const lq=new URL(lu,location.href),q=lq.searchParams.get("e")||lq.searchParams.get("u");if(q){raw=q;tk=lq.searchParams.get("t")||tk}}}
     const nm=(title+(x.kind==="hls"?"":" "+x.label)).replace(/[^\w\- ]+/g,"").trim().replace(/ +/g,"_")||"video";
