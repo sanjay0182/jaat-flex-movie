@@ -231,12 +231,16 @@ XCI = '{"timezone":"Asia/Kolkata"}'
 PROXY = os.getenv("IN_PROXY") or None
 CK = {"proxy": PROXY} if PROXY else {}
 
+# moviebox.ph only REDIRECTS to the real MovieBox site (today movieboxhd.net). Verified from Termux: with host=moviebox.ph the series
+# (e.g. Naruto: Shippuden) are missing from /subject/search; with host=movieboxhd.net + Origin/Referer movieboxhd.net they are there.
+# So the host is found by following the moviebox.ph redirect (see _resolve_host); this value is only the fallback.
+# MB_HOST in the environment, if set, overrides everything (no auto-detect).
+HOST = (os.getenv("MB_HOST") or "movieboxhd.net").strip()          # /home?host=... (the site MovieBox serves)
 H = {
-    "User-Agent": UA, "Referer": "https://moviebox.ph/", "Origin": "https://moviebox.ph",
+    "User-Agent": UA, "Referer": "https://%s/" % HOST, "Origin": "https://%s" % HOST,
     "Accept": "application/json", "Content-Type": "application/json",
     "X-Request-Lang": "en", "X-Client-Info": XCI, "Accept-Language": "en-IN,en;q=0.9",
 }
-HOST = os.getenv("MB_HOST", "moviebox.ph")          # /home?host=... (mirror site)
 HBASE = dict(H)  # without the India headers (used only by /probe)
 # Confirmed via /probe: these IP headers return Indian content (now the default; no env var needed)
 IN_IP = os.getenv("IN_FAKE_IP", "49.205.120.45")
@@ -289,7 +293,35 @@ def _grab(r):
             pass
 
 
+_hostmem = {"t": 0}
+
+
+async def _resolve_host():
+    """Follow https://moviebox.ph/ (it redirects to the real MovieBox site) and use that host for /home?host=, Origin and Referer.
+    Checked at most every 6 h (10 min after a failure).  Never raises; on any doubt the current HOST stays."""
+    global HOST
+    if os.getenv("MB_HOST") or time.time() - _hostmem["t"] < 21600:
+        return
+    _hostmem["t"] = time.time()
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=15, **CK) as c:
+            r = await c.get("https://moviebox.ph/", headers={"User-Agent": UA, "Accept": "text/html,*/*"})
+        h = (r.url.host or "").lower()
+        if h and re.fullmatch(r"[a-z0-9.-]+", h) and "moviebox" in h:
+            if h != HOST:
+                print("[HOST] %s -> %s (moviebox.ph redirect)" % (HOST, h), flush=True)
+                HOST = h
+                H["Referer"], H["Origin"] = "https://%s/" % h, "https://%s" % h
+                _tok["v"] = ""          # token belongs to the old host: fetch a new one
+        else:
+            print("[HOST] redirect gave %r - keeping %s" % (h, HOST), flush=True)
+    except Exception as e:
+        _hostmem["t"] = time.time() - 21600 + 600       # retry in 10 min
+        print("[HOST] redirect check failed (%r) - keeping %s" % (e, HOST), flush=True)
+
+
 async def ensure_token(force=False):
+    await _resolve_host()
     if not force and _tok["v"] and time.time() - _tok["t"] < 900:
         return _tok["v"]
     async with httpx.AsyncClient(follow_redirects=True, timeout=25, **CK) as c:
@@ -953,14 +985,35 @@ async def search(q: str = Query(..., min_length=1), page: int = 1):
 
 @app.get("/sdbg")
 async def sdbg(q: str = "naruto shippuden"):
-    """Debug (admin key only): /sdbg?q=naruto%20shippuden&key=ADMIN_KEY -> the real structure of MovieBox's search answer."""
-    d = await call(f"{API}/subject/search", {"keyword": q, "page": 1, "perPage": 0, "subjectType": 0})
-    data = d.get("data") if isinstance(d.get("data"), dict) else {}
-    found = []
-    _subjects(data, found)
-    return {"err": d.get("_http") or d.get("_err"), "code": d.get("code"),
-            "data_keys": {k: type(v).__name__ + (f"[{len(v)}]" if isinstance(v, (list, dict)) else "") for k, v in data.items()},
-            "our_search_finds": [(x.get("title"), x.get("subjectType")) for x in found[:40]]}
+    """Debug (admin key only): /sdbg?key=ADMIN_KEY -> what MovieBox answers for several spellings and types (one page, all tests)."""
+    first = (_subjects_first(q))
+    kws = list(dict.fromkeys([q, "Naruto: Shippuden", "Naruto: Shippuden [Hindi]", first]))
+    await _resolve_host()
+    out = {"_host_in_use": HOST}
+    for kw in kws:
+        for st in (0, 2):
+            d = await call(f"{API}/subject/search", {"keyword": kw, "page": 1, "perPage": 0, "subjectType": st})
+            data = d.get("data") if isinstance(d.get("data"), dict) else {}
+            found = []
+            _subjects(data, found)
+            out["%r type=%s" % (kw, st)] = {"err": d.get("_http") or d.get("_err"), "n": len(found),
+                                           "titles": [x.get("title") for x in found[:12]],
+                                           "counts": data.get("counts"), "pager": data.get("pager")}
+    # Same search with and without the fake-India headers (H has them, HBASE does not)
+    for label, hh in (("WITH India headers (current)", H), ("WITHOUT India headers", HBASE)):
+        for st in (0, 2):
+            d = await call(f"{API}/subject/search", {"keyword": q, "page": 1, "perPage": 0, "subjectType": st}, hdr=hh)
+            data = d.get("data") if isinstance(d.get("data"), dict) else {}
+            found = []
+            _subjects(data, found)
+            out["%s | %r type=%s" % (label, q, st)] = {"err": d.get("_http") or d.get("_err"), "n": len(found),
+                                                      "titles": [x.get("title") for x in found[:12]]}
+    return out
+
+
+def _subjects_first(q):
+    w = q.split()
+    return w[0] if w else q
 
 
 @app.get("/detail/{slug}")
