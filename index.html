@@ -1291,7 +1291,7 @@ async function mbResolve(id,slug,se,ep){
     let j={};try{const rp=await F(dom+"/wefeed-h5api-bff/subject/play"+q(s,e),H,pref(s,e),0);why="http "+rp.status;j=await rp.json()}catch(x){why+=" "+x.message}
     if(j.data&&j.data.hasResource){pd=j.data;used=[s,e];break}
     if(j&&(j.code!=null||j.message))why="code "+j.code+" "+(j.message||"")}
-  if(!pd)throw new Error("no resource ("+why+")");
+  if(!pd)throw new Error("no resource ("+why+" | "+dom+")");
   let items=[];
   for(const x of pd.hls||[]){const u=typeof x==="string"?x:x&&x.url;if(u)items.push({u,res:9999,auto:1})}
   for(const s of pd.streams||[])if(s.url)items.push({u:s.url,res:+s.resolutions||0});
