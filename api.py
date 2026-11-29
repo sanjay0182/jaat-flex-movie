@@ -910,20 +910,41 @@ async def midnight(page: int = 0):
     return {"sections": secs, "tabs": [], "platforms": [], "_debug": d.get("_http") or d.get("_err")}
 
 
+def _subjects(o, out, depth=0):
+    """Collect every title found anywhere in a MovieBox answer. The website's FIRST row (top matches) is not in data.items,
+    it comes in another key, so we read all lists of `data` - those first, data.items / data.list last (the order the site shows)."""
+    if depth > 5:
+        return
+    if isinstance(o, dict):
+        sub = o.get("subject")
+        if isinstance(sub, dict) and sub.get("detailPath"):
+            out.append(sub)
+            return
+        if o.get("detailPath") and o.get("subjectId"):
+            out.append(o)
+            return
+        keys = [k for k in o if k not in ("items", "list")] + [k for k in ("items", "list") if k in o]
+        for k in keys:
+            _subjects(o[k], out, depth + 1)
+    elif isinstance(o, list):
+        for v in o:
+            _subjects(v, out, depth + 1)
+
+
 @app.get("/search")
 async def search(q: str = Query(..., min_length=1), page: int = 1):
-    # subjectType: 0 = All, 1 = Movies, 2 = TV series. Without it MovieBox may return mostly movies (series like Naruto Shippuden go missing).
-    combos = [(0, page), (0, page + 1), (2, page), (1, page)]   # (subjectType, page)
+    # Same request as the MovieBox website: {keyword, page, perPage:0, subjectType:0}. Pages 1 and 2 are merged.
     rs = await asyncio.gather(*[
-        call(f"{API}/subject/search", {"keyword": q, "page": p, "perPage": 0, "subjectType": st})   # perPage 0 = exactly what the MovieBox website sends
-        for st, p in combos
+        call(f"{API}/subject/search", {"keyword": q, "page": p, "perPage": 0, "subjectType": 0})
+        for p in (page, page + 1)
     ])
     seen, items = set(), []
     for d in rs:
-        inner = d.get("data") or {}
-        for s in inner.get("items") or inner.get("list") or []:
+        found = []
+        _subjects(d.get("data"), found)
+        for s in found:
             k = s.get("subjectId") or s.get("detailPath")
-            if not k or k in seen:
+            if not k or k in seen or s.get("subjectType") == 10:   # 10 = games / ads (Quickgame), not a title
                 continue
             seen.add(k)
             items.append(_item(s))
@@ -932,18 +953,14 @@ async def search(q: str = Query(..., min_length=1), page: int = 1):
 
 @app.get("/sdbg")
 async def sdbg(q: str = "naruto shippuden"):
-    """Debug (admin key only): /sdbg?q=naruto%20shippuden&key=ADMIN_KEY -> how many results MovieBox gives per subjectType."""
-    out = {}
-    for pp in (0, 24):
-        for st in (None, 0, 1, 2):
-            payload = {"keyword": q, "page": 1, "perPage": pp}
-            if st is not None:
-                payload["subjectType"] = st
-            d = await call(f"{API}/subject/search", payload)
-            its = (d.get("data") or {}).get("items") or (d.get("data") or {}).get("list") or []
-            out["perPage=%s type=%s" % (pp, st)] = {"err": d.get("_http") or d.get("_err"), "n": len(its),
-                                                    "titles": [(i.get("title"), i.get("subjectType")) for i in its[:15]]}
-    return out
+    """Debug (admin key only): /sdbg?q=naruto%20shippuden&key=ADMIN_KEY -> the real structure of MovieBox's search answer."""
+    d = await call(f"{API}/subject/search", {"keyword": q, "page": 1, "perPage": 0, "subjectType": 0})
+    data = d.get("data") if isinstance(d.get("data"), dict) else {}
+    found = []
+    _subjects(data, found)
+    return {"err": d.get("_http") or d.get("_err"), "code": d.get("code"),
+            "data_keys": {k: type(v).__name__ + (f"[{len(v)}]" if isinstance(v, (list, dict)) else "") for k, v in data.items()},
+            "our_search_finds": [(x.get("title"), x.get("subjectType")) for x in found[:40]]}
 
 
 @app.get("/detail/{slug}")
