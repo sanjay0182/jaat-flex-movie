@@ -118,7 +118,7 @@ async def _relay_download(subject_id, detail_path, se, ep):
 DIRECT_IMG = os.getenv("DIRECT_IMG", "1") != "0"            # 0 = pictures go through /img again
 DIRECT_VIDEO = os.getenv("DIRECT_VIDEO", "1") != "0"        # 0 = video goes through /p again
 
-_DEBUG = ("/lab", "/shape", "/diag", "/discover", "/peek", "/raw", "/probe")   # developer tools: admin key only
+_DEBUG = ("/lab", "/shape", "/diag", "/discover", "/peek", "/raw", "/probe", "/sdbg")   # developer tools: admin key only
 
 
 # ---- anti-leak: nothing from MovieBox (hosts, raw errors, image CDN) may reach the browser; every byte goes through this server ----
@@ -912,9 +912,37 @@ async def midnight(page: int = 0):
 
 @app.get("/search")
 async def search(q: str = Query(..., min_length=1), page: int = 1):
-    d = await call(f"{API}/subject/search", {"keyword": q, "page": page, "perPage": 24})
-    inner = d.get("data") or {}
-    return {"items": [_item(s) for s in inner.get("items") or inner.get("list") or []]}
+    # subjectType: 0 = All, 1 = Movies, 2 = TV series. Without it MovieBox may return mostly movies (series like Naruto Shippuden go missing).
+    combos = [(0, page), (0, page + 1), (2, page), (1, page)]   # (subjectType, page)
+    rs = await asyncio.gather(*[
+        call(f"{API}/subject/search", {"keyword": q, "page": p, "perPage": 24, "subjectType": st})
+        for st, p in combos
+    ])
+    seen, items = set(), []
+    for d in rs:
+        inner = d.get("data") or {}
+        for s in inner.get("items") or inner.get("list") or []:
+            k = s.get("subjectId") or s.get("detailPath")
+            if not k or k in seen:
+                continue
+            seen.add(k)
+            items.append(_item(s))
+    return {"items": items}
+
+
+@app.get("/sdbg")
+async def sdbg(q: str = "naruto shippuden"):
+    """Debug (admin key only): /sdbg?q=naruto%20shippuden&key=ADMIN_KEY -> how many results MovieBox gives per subjectType."""
+    out = {}
+    for st in (None, 0, 1, 2):
+        payload = {"keyword": q, "page": 1, "perPage": 24}
+        if st is not None:
+            payload["subjectType"] = st
+        d = await call(f"{API}/subject/search", payload)
+        its = (d.get("data") or {}).get("items") or (d.get("data") or {}).get("list") or []
+        out["type=%s" % st] = {"err": d.get("_http") or d.get("_err"), "n": len(its),
+                               "titles": [(i.get("title"), i.get("subjectType")) for i in its[:12]]}
+    return out
 
 
 @app.get("/detail/{slug}")

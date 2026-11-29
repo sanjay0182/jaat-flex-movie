@@ -1607,7 +1607,7 @@ function openSearch(){if(document.querySelector(".so"))return;
     const my=++seq;body.replaceChildren(h("div",{class:"state"},"Searching\u2026"));
     try{const [j,mi]=await Promise.all([api("/search?q="+encodeURIComponent(q)),midItems()]);if(my!==seq)return;const base=(j.items||[]).filter(i=>i&&i.slug),have=new Set(base.map(i=>i.slug)),ws=term.split(/\s+/).filter(Boolean);
       const mm=mi.filter(i=>!have.has(i.slug)&&(()=>{const nm=(String(i.name||"")+" "+cleanName(i.name||"")).toLowerCase();return ws.every(w=>nm.includes(w))})()).map(i=>({...i,__mid:1}));const it=[...base,...mm];
-      body.replaceChildren(...(it.length?[h("div",{class:"sohd"},it.length+(it.length===1?" result":" results")),...it.slice(0,40).map(i=>row(i,term))]:[h("p",{class:"muted",style:"text-align:center;margin-top:40px"},"No results for \u201c"+q+"\u201d")]))}
+      body.replaceChildren(...(it.length?[h("div",{class:"sohd"},it.length+(it.length===1?" result":" results")),...it.slice(0,80).map(i=>row(i,term))]:[h("p",{class:"muted",style:"text-align:center;margin-top:40px"},"No results for \u201c"+q+"\u201d")]))}
     catch(e){if(my===seq)body.replaceChildren(h("div",{class:"state"},"Search failed. Please try again."))}}
   inp.oninput=()=>{clearTimeout(dt);if(!inp.value.trim()){seq++;draw();return}dt=setTimeout(run,300)};
   inp.onkeydown=e=>{if(e.key==="Enter"&&inp.value.trim()){clearTimeout(dt);addRecent(inp.value);run();inp.blur()}};
