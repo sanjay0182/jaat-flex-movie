@@ -915,7 +915,7 @@ async def search(q: str = Query(..., min_length=1), page: int = 1):
     # subjectType: 0 = All, 1 = Movies, 2 = TV series. Without it MovieBox may return mostly movies (series like Naruto Shippuden go missing).
     combos = [(0, page), (0, page + 1), (2, page), (1, page)]   # (subjectType, page)
     rs = await asyncio.gather(*[
-        call(f"{API}/subject/search", {"keyword": q, "page": p, "perPage": 24, "subjectType": st})
+        call(f"{API}/subject/search", {"keyword": q, "page": p, "perPage": 0, "subjectType": st})   # perPage 0 = exactly what the MovieBox website sends
         for st, p in combos
     ])
     seen, items = set(), []
@@ -934,14 +934,15 @@ async def search(q: str = Query(..., min_length=1), page: int = 1):
 async def sdbg(q: str = "naruto shippuden"):
     """Debug (admin key only): /sdbg?q=naruto%20shippuden&key=ADMIN_KEY -> how many results MovieBox gives per subjectType."""
     out = {}
-    for st in (None, 0, 1, 2):
-        payload = {"keyword": q, "page": 1, "perPage": 24}
-        if st is not None:
-            payload["subjectType"] = st
-        d = await call(f"{API}/subject/search", payload)
-        its = (d.get("data") or {}).get("items") or (d.get("data") or {}).get("list") or []
-        out["type=%s" % st] = {"err": d.get("_http") or d.get("_err"), "n": len(its),
-                               "titles": [(i.get("title"), i.get("subjectType")) for i in its[:12]]}
+    for pp in (0, 24):
+        for st in (None, 0, 1, 2):
+            payload = {"keyword": q, "page": 1, "perPage": pp}
+            if st is not None:
+                payload["subjectType"] = st
+            d = await call(f"{API}/subject/search", payload)
+            its = (d.get("data") or {}).get("items") or (d.get("data") or {}).get("list") or []
+            out["perPage=%s type=%s" % (pp, st)] = {"err": d.get("_http") or d.get("_err"), "n": len(its),
+                                                    "titles": [(i.get("title"), i.get("subjectType")) for i in its[:15]]}
     return out
 
 
