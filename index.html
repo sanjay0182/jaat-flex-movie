@@ -1274,24 +1274,29 @@ const clientOff=()=>(+store.get("jf_noclient")||0)>Date.now();
 async function mbResolve(id,slug,se,ep){
   let tz="Asia/Kolkata";try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||tz}catch(e){}
   const H0={"X-Client-Info":JSON.stringify({timezone:tz})};
-  const r0=await fetch(MBAPI+"/home?host=moviebox.ph",{headers:H0});
+  /* ANDROID APP: calls go through the app's own server (127.0.0.1/m) so Referer/Origin are exactly like the server's; browser: plain fetch as before */
+  const APPMB=!!(window.JFApp&&JFApp.isApp&&JFApp.isApp()&&JFApp.mb);
+  const F=(u,hd,ref,org)=>APPMB?fetch(JFApp.mb(u,ref||"",(hd&&hd.Authorization||"").replace(/^Bearer /,""),org?1:0)):fetch(u,{headers:hd});
+  const r0=await F(MBAPI+"/home?host=moviebox.ph",H0,"https://moviebox.ph/",1);
   let tok="";const xu=r0.headers.get("x-user");if(xu){try{tok=JSON.parse(xu).token||""}catch(e){}}
   if(!tok)throw new Error("no token");
   const H={...H0,Authorization:"Bearer "+tok,"X-Request-Lang":"en"};
-  const dj=await(await fetch(MBAPI+"/media-player/get-domain",{headers:H})).json();
+  const dj=await(await F(MBAPI+"/media-player/get-domain",H,"https://moviebox.ph/",1)).json();
   const dom=((typeof dj.data==="string"?dj.data:"")||"https://netfilm.world").replace(/\/+$/,"");
   const combos=[[se,ep]];if(ep===0)combos.push([1,1],[0,1]);if(se===0&&ep>0)combos.push([1,ep]);if(se>0)combos.push([0,ep]);
   const q=(s,e)=>"?subjectId="+encodeURIComponent(id)+"&se="+s+"&ep="+e+"&detailPath="+encodeURIComponent(slug);
-  let pd=null,used=null;
+  const pref=(s,e)=>dom+"/spa/videoPlayPage/movies/"+slug+"?id="+id+"&type=/movie/detail&detailSe="+s+"&detailEp="+e+"&lang=en";
+  let pd=null,used=null,why="";
   for(const[s,e]of combos.slice(0,4)){
-    const j=await(await fetch(dom+"/wefeed-h5api-bff/subject/play"+q(s,e),{headers:H})).json();
-    if(j.data&&j.data.hasResource){pd=j.data;used=[s,e];break}}
-  if(!pd)throw new Error("no resource");
+    let j={};try{const rp=await F(dom+"/wefeed-h5api-bff/subject/play"+q(s,e),H,pref(s,e),0);why="http "+rp.status;j=await rp.json()}catch(x){why+=" "+x.message}
+    if(j.data&&j.data.hasResource){pd=j.data;used=[s,e];break}
+    if(j&&(j.code!=null||j.message))why="code "+j.code+" "+(j.message||"")}
+  if(!pd)throw new Error("no resource ("+why+")");
   let items=[];
   for(const x of pd.hls||[]){const u=typeof x==="string"?x:x&&x.url;if(u)items.push({u,res:9999,auto:1})}
   for(const s of pd.streams||[])if(s.url)items.push({u:s.url,res:+s.resolutions||0});
   try{  /* download links (bcdnw) replace the mp4 stream of the same quality: they are not tied to one ip */
-    const dl=await(await fetch(dom+"/wefeed-h5api-bff/subject/download"+q(used[0],used[1]),{headers:H})).json();
+    const dl=await(await F(dom+"/wefeed-h5api-bff/subject/download"+q(used[0],used[1]),H,pref(used[0],used[1]),0)).json();
     const dres=new Set(),ds=[];
     for(const x of(dl.data&&dl.data.downloads)||[]){if(x&&x.url&&+x.resolution){dres.add(+x.resolution);ds.push({u:x.url,res:+x.resolution})}}
     if(ds.length){items=items.filter(x=>x.auto||x.u.indexOf(".m3u8")>=0||!dres.has(x.res));items=items.concat(ds)}
