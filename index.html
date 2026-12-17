@@ -1229,6 +1229,13 @@ html.lite .lib .card{animation:none}
 .plkb .pi{width:20px;height:20px}
 .sobar button.somic{display:flex;padding:8px 4px}
 .sobar button.somic.on{color:#ff4d5e}
+.player{touch-action:pan-y pinch-zoom}.player.fs{touch-action:none}
+.player.locked .pc,.player.locked .psk,.player.locked .pskt,.player.locked .pm,.player.locked .pe{display:none!important}
+.player:not(.fs):not(.ls) .plo{display:none!important}
+.pind.hold.on{animation:none;opacity:1;transform:none}
+.acts{display:flex;flex-direction:column;gap:12px}.acts .sub{margin-top:0!important}.acts .sub:empty{display:none}
+.nav{transition:translate .3s cubic-bezier(.2,.8,.2,1),opacity .3s}
+html:not(.tv) .nav.away{translate:0 calc(100% + 32px);opacity:0;pointer-events:none}
 </style>
 </head>
 <body>
@@ -1844,8 +1851,8 @@ function playerUI(box,video,C){
   const lkShow=()=>{unB.classList.add("on");clearTimeout(lkT);lkT=setTimeout(()=>unB.classList.remove("on"),2500)};
   unB.append(I("lock"),h("span",{},"Tap to unlock"));lockUi.append(unB);
   ["click","dblclick","pointerdown","pointermove","pointerup","pointercancel","touchstart","touchend"].forEach(n=>lockUi.addEventListener(n,e=>{e.stopPropagation();if(n==="click")lkShow()}));
-  unB.addEventListener("click",e=>{e.stopPropagation();if(!unB.classList.contains("on")){lkShow();return}lockUi.remove();poke()});
-  const lockB=btn("plo","lock",()=>setTimeout(()=>{close();box.append(lockUi);lkShow()},0),"Lock screen");
+  unB.addEventListener("click",e=>{e.stopPropagation();if(!unB.classList.contains("on")){lkShow();return}lockUi.remove();box.classList.remove("locked");poke()});
+  const lockB=btn("plo","lock",()=>setTimeout(()=>{close();box.classList.add("locked");box.append(lockUi);lkShow()},0),"Lock screen");
   const pipB=btn("","pip",()=>{const r=document.pictureInPictureElement?document.exitPictureInPicture():video.requestPictureInPicture();if(r&&r.catch)r.catch(()=>ind("c","Picture-in-picture not available"))},"Picture in picture");
   const row=h("div",{class:"pr"},prevB,playB,nextB,vol,h("span",{class:"psp"}),epsB,isTV()?null:lockB,!isTV()&&document.pictureInPictureEnabled&&video.requestPictureInPicture?pipB:null,fsB);
   const pc=h("div",{class:"pc"},top,gear,h("div",{class:"pbt"},bar,tm,row)),mn=h("div",{class:"pm"}),pe=h("div",{class:"pe"});
@@ -1908,15 +1915,20 @@ function playerUI(box,video,C){
   box.addEventListener("contextmenu",e=>{if(hdOn||hdT)e.preventDefault()});
   /* swipe left / right on the video = back / forward (full width = 90s) */
   let sw=null;
-  box.addEventListener("pointerdown",e=>{sw=null;if(e.pointerType==="mouse"||!e.isPrimary||open||e.target.closest(UI+",.pbt"))return;const r=box.getBoundingClientRect();sw={x:e.clientX,y:e.clientY,on:false,n:0,ax:"",left:e.clientX-r.left<r.width/2,v0:video.muted?0:video.volume,b0:video._bri||1}});
+  box.addEventListener("pointerdown",e=>{sw=null;if(e.pointerType==="mouse"||!e.isPrimary||open||e.target.closest(UI+",.pbt"))return;const r=box.getBoundingClientRect();sw={x:e.clientX,y:e.clientY,on:false,n:0,ax:"",left:e.clientX-r.left<r.width/2,v0:video.muted?0:video.volume,t0:0,px:e.clientX,idle:0}});
   box.addEventListener("pointermove",e=>{if(!sw||hdOn||!video.duration||!isFinite(video.duration))return;const dx=e.clientX-sw.x,dy=e.clientY-sw.y;
-    if(!sw.on){const hz=Math.abs(dx)>=24&&Math.abs(dx)>=Math.abs(dy)*1.5,vt=box.classList.contains("fs")&&Math.abs(dy)>=24&&Math.abs(dy)>=Math.abs(dx)*1.5;if(!hz&&!vt)return;sw.on=true;sw.ax=hz?"x":"y";clearTimeout(hdT);clearTimeout(tapW);try{box.setPointerCapture(e.pointerId)}catch(_){}}
-    if(sw.ax==="y"){const d=-dy/(box.clientHeight*.8);clearTimeout(skT);
-      if(sw.left){video._bri=Math.max(.3,Math.min(1.7,sw.b0+d*1.4));if(video.applyBri)video.applyBri();pind.className="pind c on";pind.textContent="Brightness "+Math.round(video._bri*100)+"%"}
-      else{const v=Math.max(0,Math.min(1,sw.v0+d));video.volume=v;video.muted=false;pind.className="pind c on";pind.textContent="Volume "+Math.round(v*100)+"%"}return}
-    sw.n=Math.round(Math.max(-video.currentTime,Math.min(video.duration-.5-video.currentTime,dx/box.clientWidth*90)));clearTimeout(skT);
-    ind("c",(sw.n<0?"\u2212":"+")+Math.abs(sw.n)+"s  "+T(video.currentTime+sw.n),sw.n<0?"b":"f")});
-  const swEnd=ok=>{if(!sw)return;if(sw.on){holdEndT=Date.now();tapT=0;dtap=false;if(ok&&sw.ax==="x")video.currentTime+=sw.n;clearTimeout(skT);skT=setTimeout(()=>pind.classList.remove("on"),500)}sw=null};
+    if(!sw.on){const hz=Math.abs(dx)>=16&&Math.abs(dx)>=Math.abs(dy)*1.2,vt=!sw.left&&box.classList.contains("fs")&&Math.abs(dy)>=16&&Math.abs(dy)>=Math.abs(dx)*1.2;if(!hz&&!vt)return;sw.on=true;sw.ax=hz?"x":"y";sw.x=e.clientX;sw.y=e.clientY;sw.px=e.clientX;sw.t0=video.currentTime;clearTimeout(hdT);clearTimeout(tapW);try{box.setPointerCapture(e.pointerId)}catch(_){}if(hz){drag=true;clearTimeout(ht);pc.classList.add("on");box.classList.remove("nc");bar.classList.add("drag")}swArm();return}
+    if(sw.off)return;clearTimeout(skT);
+    if(sw.ax==="y"){const v=Math.max(0,Math.min(1,sw.v0-dy/(box.clientHeight*.8)));video.volume=v;video.muted=v===0;swShow("<span>Volume "+Math.round(v*100)+"%</span>");return}
+    if(Math.abs(e.clientX-sw.px)>6){sw.px=e.clientX;swArm()}
+    const d=video.duration,to=Math.max(0,Math.min(d-.5,sw.t0+dx/box.clientWidth*90));sw.to=to;sw.n=Math.round(to-sw.t0);
+    const pct=to/d*100+"%";fil.style.width=pct;th.style.left=pct;tc.textContent=T(to);
+    swShow("<span>"+(sw.n<0?"\u2212":"+")+Math.abs(sw.n)+"s \u00b7 "+T(to)+"</span>")});
+  const swShow=t=>{pind.className="pind c on hold";pind.innerHTML=t};
+  const swStop=()=>{clearTimeout(sw.idle);if(sw.ax==="x"){drag=false;bar.classList.remove("drag")}};
+  /* seek swipe held still for 3s = cancel */
+  const swArm=()=>{const s0=sw;clearTimeout(s0.idle);if(s0.ax!=="x")return;s0.idle=setTimeout(()=>{if(sw!==s0)return;s0.off=true;swStop();up();poke();swShow("<span>Cancelled</span>");skT=setTimeout(()=>pind.classList.remove("on"),900)},3000)};
+  const swEnd=ok=>{if(!sw)return;if(sw.on){holdEndT=Date.now();tapT=0;dtap=false;if(!sw.off){swStop();if(ok&&sw.ax==="x"&&sw.to!==undefined)video.currentTime=sw.to;clearTimeout(skT);skT=setTimeout(()=>pind.classList.remove("on"),500);up();poke()}}sw=null};
   box.addEventListener("pointerup",()=>swEnd(true));box.addEventListener("pointercancel",()=>swEnd(false));
   box.addEventListener("mousemove",()=>{if(!fine())return;const n=Date.now();if(n-mmT>120){mmT=n;poke()}});
   box.addEventListener("mouseenter",()=>{hov=true});
@@ -2013,9 +2025,10 @@ async function watch(id,slug,se,ep){
   const cbar=h("div",{class:"cbar"},langBox,h("div",{class:"crow"},h("div",{class:"seekgrp"},sb("−10s",-10),sb("−0.1",-.1),sb("+0.1",.1),sb("+10s",10))),
     h("div",{class:"sub"},"Audio slightly off? Nudge it with the 0.1 buttons."));
   mount(h("button",{class:"back",onclick:()=>{const t="#/show/"+slug+"/"+id;if(FROMSHOW&&history.length>1)history.back();else goR(t)}},"← "+d.title),h("h2",{style:"margin:0 0 12px;font-size:19px"},title),box,nextBar,cbar,
-    h("div",{class:"panel slim"},d.series?h("label",{class:"chk"},auto,"Play next episode automatically"):null,h("div",{},dlb," ",shareBtn("btn",title),dlMsg)),
+    h("div",{class:"panel slim"},d.series?h("label",{class:"chk"},auto,"Play next episode automatically"):null,h("div",{class:"acts"},dlb,shareBtn("btn",title),dlMsg)),
     d.series&&d.seasons.length?h("div",{class:"epbox"},epGrid(d.seasons,se,ep,(s,e)=>goR(nUrl([s,e])),slug)):null);
   const mine=()=>document.body.contains(box);
+  if(langBox)setTimeout(()=>{const c=langBox.querySelector('[aria-pressed="true"]');if(!c||!mine())return;const a=c.getBoundingClientRect(),b=langBox.getBoundingClientRect();langBox.scrollTo({left:langBox.scrollLeft+a.left-b.left-(b.width-a.width)/2,behavior:"smooth"})},350);
   let data;try{data=await streamApi(id,slug,d.series?se:0,d.series?ep:0)}catch(e){if(mine()){msg.textContent=e.cancelled?"Please finish the quick check to play this video. Open the video again to retry.":(e.status===403||e.status===429)&&e.message?e.message:"Error"+(e.status?" "+e.status:"")+": "+(e.message||"server error");if(e.login){msg.append(" ",h("button",{class:"pri",style:"margin-top:8px",onclick:authModal},"Sign in"))}}return}
   if(!mine())return;const src=data.sources||[];if(src.length)unmarkComing(slug);if(!src.length){msg.style.whiteSpace="pre-wrap";msg.textContent=(data.note||"No stream is available for this title.")+(data.why?"\n\n"+data.why:"");try{console.warn("stream",data)}catch(_){}return}
   await meReady;if(!mine())return;loadSeen(id);
@@ -2236,6 +2249,15 @@ function route(){if(!/^#\/?watch\//.test(location.hash))leaveFs();if(window.__sp
 /* video opened on the phone: the relay sends locked bytes, sw.js opens them (falls back to the normal way by itself) */
 try{if("serviceWorker"in navigator&&window.isSecureContext&&crypto&&crypto.subtle)navigator.serviceWorker.register("/sw.js").catch(()=>{})}catch(e){}
 let PREVH="",FROMSHOW=0;addEventListener("hashchange",e=>{try{PREVH=new URL(e.oldURL).hash}catch(_){PREVH=""}if(/^#\/?watch\//.test(location.hash)){if(/^#\/?show\//.test(PREVH))FROMSHOW=1;else if(!/^#\/?watch\//.test(PREVH))FROMSHOW=0}try{SCR[new URL(e.oldURL).hash]=lastY}catch(_){}BACKY=FWD?0:(SCR[location.hash]||0);FWD=0;clearInterval(RT);route();if(BACKY>40)restoreY(BACKY)});route();
+
+/* bottom bar like YouTube: hides on scroll down, comes back on a small scroll up */
+(()=>{const nv=document.getElementById("nav");if(!nv)return;let last=Math.max(0,scrollY),sum=0;
+  const show=()=>{nv.classList.remove("away");sum=0};
+  addEventListener("scroll",()=>{const y=Math.max(0,Math.min(scrollY,document.documentElement.scrollHeight-innerHeight)),d=y-last;last=y;
+    if(y<60){show();return}
+    sum=(d>0)===(sum>0)?sum+d:d;
+    if(sum>24)nv.classList.add("away");else if(sum<-10)show()},{passive:true});
+  addEventListener("hashchange",show)})();
 </script>
 </body>
 </html>
