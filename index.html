@@ -1221,6 +1221,14 @@ html.lite .lib .card{animation:none}
 /* wide (landscape) art fills the whole 2:3 card too - no blurred empty area under it */
 .rail .card .pw.ls .bgb,.grid .card .pw.ls .bgb{display:none}
 .rail .card .pw.ls .poster,.grid .card .pw.ls .poster{object-fit:cover;object-position:center 30%}
+.player{touch-action:pan-y}
+.player.fs{touch-action:none}
+.plk{position:absolute;inset:0;z-index:20;touch-action:none}
+.plkb{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.75);color:#fff;border:0;border-radius:999px;padding:10px 18px;font-weight:700;white-space:nowrap;opacity:0;transition:opacity .2s}
+.plkb.on{opacity:1}
+.plkb .pi{width:20px;height:20px}
+.sobar button.somic{display:flex;padding:8px 4px}
+.sobar button.somic.on{color:#ff4d5e}
 </style>
 </head>
 <body>
@@ -1596,7 +1604,13 @@ function openSearch(){if(document.querySelector(".so"))return;
   let closed=false,seq=0,dt;
   const close=()=>{ov.remove();document.removeEventListener("keydown",esc);if(!closed){closed=true;root.classList.remove("lock")}};
   const esc=e=>{if(e.key==="Escape")close()};document.addEventListener("keydown",esc);
-  const ov=h("div",{class:"so"},h("div",{class:"sobar"},inp,h("button",{class:"socancel",onclick:close},"Cancel")),body);
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+  const mic=SR?h("button",{class:"somic","aria-label":"Voice search"}):null;
+  if(mic){mic.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+    mic.onclick=()=>{if(rec){rec.stop();return}const hint=inp.placeholder,done=()=>{rec=null;mic.classList.remove("on")};
+      try{rec=new SR();rec.lang="en-IN";rec.onresult=e=>{if(closed)return;inp.value=e.results[0][0].transcript.replace(/[.?!]+$/,"");inp.placeholder=hint;run()};
+        rec.onerror=e=>{inp.value="";inp.placeholder=e.error==="not-allowed"?"Allow microphone access":"Could not hear, try again";draw()};rec.onend=done;rec.start();mic.classList.add("on");inp.value="";inp.placeholder="Listening\u2026"}catch(e){done()}}}
+  const ov=h("div",{class:"so"},h("div",{class:"sobar"},inp,mic,h("button",{class:"socancel",onclick:close},"Cancel")),body);
   const row=(i,term,rank)=>h("button",{class:"sr",onclick:()=>{addRecent(term||cleanName(i.name));close();open(i)}},rank?h("span",{class:"rk"},String(rank)):null,h("div",{class:"th"},posterEl(i)),h("div",{style:"min-width:0"},h("b",{},hiName(cleanName(i.name),term)),h("small",{},subOf(i)+(i.__mid?" \u00b7 18+":""))));
   function draw(){body.replaceChildren();const rc=getRecent();
     if(rc.length)body.append(h("div",{class:"sohd"},"Recent searches",h("button",{onclick:()=>{setRecent([]);draw()}},"Clear")),
@@ -1791,7 +1805,7 @@ async function show(slug,id){
       d.genres.length?h("div",{class:"hg"},d.genres.slice(0,8).map(g=>h("span",{},g))):null,
       hd,more,
       soon?h("div",{class:"soonnote"},"Coming soon \u2014 add it to My List and watch it when it arrives."):null,
-      h("div",{class:"row2"},soon?null:h("button",{class:"pri",onclick:()=>last&&last.slug===slug?play(last.season,last.episode):play(first.se,d.series?1:0)},last&&last.slug===slug?(d.series?"\u25b6 Continue S"+last.season+" E"+last.episode:"\u25b6 Resume"):"\u25b6 Watch now"),fb)))),
+      h("div",{class:"row2"},soon?null:h("button",{class:"pri",onclick:()=>last&&last.slug===slug?play(last.season,last.episode):play(first.se,d.series?1:0)},last&&last.slug===slug?(d.series?"\u25b6 Continue S"+last.season+" E"+last.episode:"\u25b6 Resume"):"\u25b6 Watch now"),fb,shareBtn("glass",d.title))))),
     d.series&&!soon?epGrid(d.seasons,0,0,play,slug):null)}
 
 /* ---------- watch ---------- */
@@ -1801,7 +1815,7 @@ const skMode=k=>{const v=store.get(k);return v==="auto"||v==="off"?v:"btn"};   /
 const skModeName=v=>(SK_MODES.find(m=>m[0]===v)||SK_MODES[0])[1];
 
 
-const PI={play:"M8 5v14l11-7z",pause:"M6 19h4V5H6v14zm8-14v14h4V5h-4z",prev:"M6 6h2v12H6zm3.5 6l8.5 6V6z",next:"M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z",gear:"M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",fs:"M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",xfs:"M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",list:"M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z",chev:"M10 6L8.6 7.4 13.2 12l-4.6 4.6L10 18l6-6z",back:"M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z",ok:"M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z",x:"M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z",rew:"M12 5V1L7 6l5 5V7c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6H4c0 4.4 3.6 8 8 8s8-3.6 8-8-3.6-8-8-8z",vol:"M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",mute:"M16.5 12A4.5 4.5 0 0014 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"};
+const PI={lock:"M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9z",pip:"M3 4h18a1 1 0 0 1 1 1v6h-2V6H4v12h6v2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm10 9h9v7h-9z",play:"M8 5v14l11-7z",pause:"M6 19h4V5H6v14zm8-14v14h4V5h-4z",prev:"M6 6h2v12H6zm3.5 6l8.5 6V6z",next:"M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z",gear:"M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",fs:"M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",xfs:"M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",list:"M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z",chev:"M10 6L8.6 7.4 13.2 12l-4.6 4.6L10 18l6-6z",back:"M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z",ok:"M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z",x:"M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z",rew:"M12 5V1L7 6l5 5V7c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6H4c0 4.4 3.6 8 8 8s8-3.6 8-8-3.6-8-8-8z",vol:"M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",mute:"M16.5 12A4.5 4.5 0 0014 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"};
 function playerUI(box,video,C){
   const I=d=>{const e=document.createElement("span");e.className="pi";e.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="'+PI[d]+'"/></svg>';return e};
   const T=t=>{t=Math.max(0,t|0);const m=t/60|0,hr=m/60|0;return(hr?hr+":"+String(m%60).padStart(2,"0"):m)+":"+String(t%60).padStart(2,"0")};
@@ -1826,7 +1840,14 @@ function playerUI(box,video,C){
   const vsync=()=>{const m=video.muted||video.volume===0;swap(vB,m?"mute":"vol");vS.value=m?0:video.volume;store.set("vol",String(video.volume))};
   const sv=parseFloat(store.get("vol"));if(sv>=0&&sv<=1)try{video.volume=sv}catch(e){}
   video.addEventListener("volumechange",vsync);vsync();
-  const row=h("div",{class:"pr"},prevB,playB,nextB,vol,h("span",{class:"psp"}),epsB,fsB);
+  const lockUi=h("div",{class:"plk"}),unB=h("button",{class:"plkb","aria-label":"Unlock screen"});let lkT=0;
+  const lkShow=()=>{unB.classList.add("on");clearTimeout(lkT);lkT=setTimeout(()=>unB.classList.remove("on"),2500)};
+  unB.append(I("lock"),h("span",{},"Tap to unlock"));lockUi.append(unB);
+  ["click","dblclick","pointerdown","pointermove","pointerup","pointercancel","touchstart","touchend"].forEach(n=>lockUi.addEventListener(n,e=>{e.stopPropagation();if(n==="click")lkShow()}));
+  unB.addEventListener("click",e=>{e.stopPropagation();if(!unB.classList.contains("on")){lkShow();return}lockUi.remove();poke()});
+  const lockB=btn("plo","lock",()=>setTimeout(()=>{close();box.append(lockUi);lkShow()},0),"Lock screen");
+  const pipB=btn("","pip",()=>{const r=document.pictureInPictureElement?document.exitPictureInPicture():video.requestPictureInPicture();if(r&&r.catch)r.catch(()=>ind("c","Picture-in-picture not available"))},"Picture in picture");
+  const row=h("div",{class:"pr"},prevB,playB,nextB,vol,h("span",{class:"psp"}),epsB,isTV()?null:lockB,!isTV()&&document.pictureInPictureEnabled&&video.requestPictureInPicture?pipB:null,fsB);
   const pc=h("div",{class:"pc"},top,gear,h("div",{class:"pbt"},bar,tm,row)),mn=h("div",{class:"pm"}),pe=h("div",{class:"pe"});
   box.append(pind,pc,mn,pe);
   /* ---- skip intro / recap / ending ---- */
@@ -1885,6 +1906,18 @@ function playerUI(box,video,C){
   box.addEventListener("pointermove",e=>{if(!hdOn&&hdT&&(Math.abs(e.clientX-hdX)>12||Math.abs(e.clientY-hdY)>12))clearTimeout(hdT)});
   ["pointerup","pointercancel"].forEach(n=>box.addEventListener(n,()=>{const was=hdOn;hdEnd();if(was){tapT=0;dtap=false;clearTimeout(tapW)}}));
   box.addEventListener("contextmenu",e=>{if(hdOn||hdT)e.preventDefault()});
+  /* swipe left / right on the video = back / forward (full width = 90s) */
+  let sw=null;
+  box.addEventListener("pointerdown",e=>{sw=null;if(e.pointerType==="mouse"||!e.isPrimary||open||e.target.closest(UI+",.pbt"))return;const r=box.getBoundingClientRect();sw={x:e.clientX,y:e.clientY,on:false,n:0,ax:"",left:e.clientX-r.left<r.width/2,v0:video.muted?0:video.volume,b0:video._bri||1}});
+  box.addEventListener("pointermove",e=>{if(!sw||hdOn||!video.duration||!isFinite(video.duration))return;const dx=e.clientX-sw.x,dy=e.clientY-sw.y;
+    if(!sw.on){const hz=Math.abs(dx)>=24&&Math.abs(dx)>=Math.abs(dy)*1.5,vt=box.classList.contains("fs")&&Math.abs(dy)>=24&&Math.abs(dy)>=Math.abs(dx)*1.5;if(!hz&&!vt)return;sw.on=true;sw.ax=hz?"x":"y";clearTimeout(hdT);clearTimeout(tapW);try{box.setPointerCapture(e.pointerId)}catch(_){}}
+    if(sw.ax==="y"){const d=-dy/(box.clientHeight*.8);clearTimeout(skT);
+      if(sw.left){video._bri=Math.max(.3,Math.min(1.7,sw.b0+d*1.4));if(video.applyBri)video.applyBri();pind.className="pind c on";pind.textContent="Brightness "+Math.round(video._bri*100)+"%"}
+      else{const v=Math.max(0,Math.min(1,sw.v0+d));video.volume=v;video.muted=false;pind.className="pind c on";pind.textContent="Volume "+Math.round(v*100)+"%"}return}
+    sw.n=Math.round(Math.max(-video.currentTime,Math.min(video.duration-.5-video.currentTime,dx/box.clientWidth*90)));clearTimeout(skT);
+    ind("c",(sw.n<0?"\u2212":"+")+Math.abs(sw.n)+"s  "+T(video.currentTime+sw.n),sw.n<0?"b":"f")});
+  const swEnd=ok=>{if(!sw)return;if(sw.on){holdEndT=Date.now();tapT=0;dtap=false;if(ok&&sw.ax==="x")video.currentTime+=sw.n;clearTimeout(skT);skT=setTimeout(()=>pind.classList.remove("on"),500)}sw=null};
+  box.addEventListener("pointerup",()=>swEnd(true));box.addEventListener("pointercancel",()=>swEnd(false));
   box.addEventListener("mousemove",()=>{if(!fine())return;const n=Date.now();if(n-mmT>120){mmT=n;poke()}});
   box.addEventListener("mouseenter",()=>{hov=true});
   box.addEventListener("mouseleave",()=>{hov=false;if(fine()&&!video.paused&&!open&&!drag){clearTimeout(ht);ht=setTimeout(hide,800)}});
@@ -1922,17 +1955,25 @@ function playerUI(box,video,C){
   up();poke();return{up,poke}}
 
 
-function dtap(box,video){let lt=0,lx=0;const hint=(side,txt)=>{const d=h("div",{class:"dtr "+side},h("span",{},txt));box.append(d);setTimeout(()=>d.remove(),650)};
-  box.addEventListener("touchend",e=>{if(e.touches.length||(e.target.closest&&e.target.closest(".countdown,.cd,.msg,.psk,.pskt,.pb,.ps,.pm,.pe,.pv,.pbar,button,input,select")))return;const t=e.changedTouches[0],r=box.getBoundingClientRect(),x=(t.clientX-r.left)/r.width,n=Date.now();
-    /* same double-tap skip animation everywhere on the screen (also in the strip around the seek bar); the buttons / seek bar themselves are skipped above */
-    if(n-lt<320&&Math.abs(t.clientX-lx)<70){lt=0;if(!video.duration)return;if(x<.4){video.currentTime=Math.max(0,video.currentTime-10);hint("l","\u00ab 10s");e.preventDefault()}else if(x>.6){video.currentTime=Math.min(video.duration,video.currentTime+10);hint("r","10s \u00bb");e.preventDefault()}}
-    else{lt=n;lx=t.clientX}},{passive:false})}
+/* saved quality (key "qh" = height, 0 = auto): same one if present, else next lower, else next higher */
+function qPick(hs){const want=+store.get("qh")||0;if(!want)return-1;let lo=-1,up=-1;hs.forEach((v,i)=>{if(!v)return;if(v<=want){if(lo<0||v>hs[lo])lo=i}else if(up<0||v<hs[up])up=i});return lo>=0?lo:up}
+
+const SUBSZ=[["80","Small"],["100","Normal"],["130","Large"],["160","Extra large"]],SUBBG=[["shade","Semi black"],["black","Black"],["none","No background"]];
+const subOpt=(k,L,def)=>L.some(o=>o[0]===store.get(k))?store.get(k):def;
+function subCss(){let st=document.getElementById("jfsub");if(!st){st=document.createElement("style");st.id="jfsub";document.head.append(st)}
+  const bg={shade:"rgba(0,0,0,.6)",black:"#000",none:"transparent"}[subOpt("subbg",SUBBG,"shade")];
+  st.textContent="video::cue{font-size:"+subOpt("subsz",SUBSZ,"100")+"%;background-color:"+bg+";color:#fff;text-shadow:0 1px 3px #000}"}
+
+/* share the current page: phone share sheet, else copy the link, else WhatsApp */
+function shareBtn(cls,title){const b=h("button",{class:cls},"Share");b.onclick=async()=>{const url=location.href;
+  if(navigator.share){try{await navigator.share({title,text:title,url});return}catch(e){if(e&&e.name==="AbortError")return}}
+  try{await navigator.clipboard.writeText(url);b.textContent="Link copied";setTimeout(()=>b.textContent="Share",2000)}catch(e){window.open("https://wa.me/?text="+encodeURIComponent(title+" "+url),"_blank")}};return b}
 
 async function watch(id,slug,se,ep){
   $app.classList.add("w");
   se=+se;ep=+ep;let d;try{d=await getDet(slug)}catch(e){d={title:slug,series:se>0,seasons:[],dubs:[]}}
   const video=h("video",{playsinline:true,autoplay:true,preload:"auto"}),buf=h("div",{class:"buf"},"Buffering…"),
-    msg=h("div",{class:"msg"},"Finding stream… this may take 10–20 seconds."),box=h("div",{class:"player"},video,buf,msg);if(document.documentElement.classList.contains("pfs"))box.classList.add("fs");dtap(box,video);video.setAttribute("controlsList","nodownload noremoteplayback");box.addEventListener("contextmenu",e=>e.preventDefault());if(d.short)box.classList.add("tall");video.addEventListener("loadedmetadata",()=>{if(video.videoWidth)box.classList.toggle("tall",video.videoWidth/(video.videoHeight||1)<.9)});
+    msg=h("div",{class:"msg"},"Finding stream… this may take 10–20 seconds."),box=h("div",{class:"player"},video,buf,msg);if(document.documentElement.classList.contains("pfs"))box.classList.add("fs");video.setAttribute("controlsList","nodownload noremoteplayback");box.addEventListener("contextmenu",e=>e.preventDefault());{const sp0=+store.get("spd")||1;video.defaultPlaybackRate=sp0;video.playbackRate=sp0}subCss();if(d.short)box.classList.add("tall");video.addEventListener("loadedmetadata",()=>{if(video.videoWidth)box.classList.toggle("tall",video.videoWidth/(video.videoHeight||1)<.9)});
   const title=d.title+(d.series?" · S"+se+" E"+ep:"");
   let next=null;if(d.series){const s=d.seasons.find(x=>x.se===se);if(s&&ep<s.n)next=[se,ep+1];else{const ns=d.seasons.find(x=>x.se>se);if(ns)next=[ns.se,1]}}
   const nUrl=n=>"#/watch/"+id+"/"+slug+"/"+n[0]+"/"+n[1];
@@ -1948,13 +1989,13 @@ async function watch(id,slug,se,ep){
   const auto=h("input",{type:"checkbox",checked:store.get("auto")!=="0",onchange:e=>store.set("auto",e.target.checked?"1":"0")});
   /* screen fit + TV-style picture modes (remembered per device); both live in the player's settings menu */
   const FITS=[["contain","Fit"],["cover","Fill (crop)"],["fill","Stretch"]];let fitNow=FITS.some(f=>f[0]===store.get("fit"))?store.get("fit"):"contain";video.style.objectFit=fitNow;
-  const PICS={standard:["Standard",""],vivid:["Vivid","saturate(1.4) contrast(1.06)"],dynamic:["Dynamic","saturate(1.25) contrast(1.15) brightness(1.06)"],cinema:["Cinema","contrast(1.12) saturate(.92) brightness(.94)"],warm:["Warm / night","sepia(.22) saturate(1.1) brightness(.92)"]};
+  const PICS={standard:["Standard",""],vivid:["Vivid","saturate(1.4) contrast(1.06)"],dynamic:["Dynamic","saturate(1.25) contrast(1.15) brightness(1.06)"],cinema:["Cinema","contrast(1.12) saturate(.92) brightness(.94)"],warm:["Warm / night","sepia(.22) saturate(1.1) brightness(.92)"],amoled:["AMOLED","contrast(1.22) saturate(1.2) brightness(.96)"],hdr:["HDR look","contrast(1.18) saturate(1.35) brightness(1.08)"],anime:["Anime","saturate(1.55) contrast(1.1) brightness(1.03)"],bright:["Bright (daylight)","brightness(1.25) contrast(1.05) saturate(1.1)"],soft:["Soft (eye comfort)","contrast(.92) saturate(.95) brightness(.96) sepia(.12)"],cool:["Cool","saturate(1.15) hue-rotate(-6deg) brightness(1.03)"],gold:["Golden movie","sepia(.3) saturate(1.3) contrast(1.08)"],bw:["Black & white","grayscale(1) contrast(1.12)"]};
   let picNow=PICS[store.get("pic")]?store.get("pic"):"standard";
   /* Auto brightness: saved globally (key "ab": 0 off = default, f fast, s smooth), so one choice applies to every video */
   let abMode=["f","s"].includes(store.get("ab"))?store.get("ab"):"0",abCur=1,abOK=true,abT=0;
   /* precise lift: gamma curve (only dark/mid tones rise, highlights like fire stay put), measured on the geometric mean of the centre of the frame */
   const abFn=(()=>{let sv=document.getElementById("jfab-svg");if(!sv){sv=document.createElementNS("http://www.w3.org/2000/svg","svg");sv.id="jfab-svg";sv.setAttribute("width","0");sv.setAttribute("height","0");sv.style.cssText="position:absolute;width:0;height:0";sv.innerHTML='<filter id="jfab" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="gamma" exponent="1"/><feFuncG type="gamma" exponent="1"/><feFuncB type="gamma" exponent="1"/></feComponentTransfer></filter>';document.body.appendChild(sv)}return sv.querySelectorAll("feFuncR,feFuncG,feFuncB")})();
-  const applyF=()=>{const on=abMode!=="0"&&abCur<.995;if(on){const e=abCur.toFixed(3);abFn.forEach(f=>f.setAttribute("exponent",e))}video.style.filter=((on?"url(#jfab) ":"")+PICS[picNow][1]).trim()};
+  const applyF=()=>{const bri=video._bri&&video._bri!==1?" brightness("+video._bri.toFixed(2)+")":"";const on=abMode!=="0"&&abCur<.995;if(on){const e=abCur.toFixed(3);abFn.forEach(f=>f.setAttribute("exponent",e))}video.style.filter=((on?"url(#jfab) ":"")+PICS[picNow][1]+bri).trim()};video.applyBri=applyF;
   const setPic=k=>{picNow=k;applyF();store.set("pic",k)};
   const abCv=document.createElement("canvas");abCv.width=32;abCv.height=18;const abCx=abCv.getContext("2d",{willReadFrequently:true});
   const abTick=()=>{if(!document.body.contains(video)||abMode==="0"){abT=0;return}
@@ -1972,7 +2013,7 @@ async function watch(id,slug,se,ep){
   const cbar=h("div",{class:"cbar"},langBox,h("div",{class:"crow"},h("div",{class:"seekgrp"},sb("−10s",-10),sb("−0.1",-.1),sb("+0.1",.1),sb("+10s",10))),
     h("div",{class:"sub"},"Audio slightly off? Nudge it with the 0.1 buttons."));
   mount(h("button",{class:"back",onclick:()=>{const t="#/show/"+slug+"/"+id;if(FROMSHOW&&history.length>1)history.back();else goR(t)}},"← "+d.title),h("h2",{style:"margin:0 0 12px;font-size:19px"},title),box,nextBar,cbar,
-    h("div",{class:"panel slim"},d.series?h("label",{class:"chk"},auto,"Play next episode automatically"):null,h("div",{},dlb,dlMsg)),
+    h("div",{class:"panel slim"},d.series?h("label",{class:"chk"},auto,"Play next episode automatically"):null,h("div",{},dlb," ",shareBtn("btn",title),dlMsg)),
     d.series&&d.seasons.length?h("div",{class:"epbox"},epGrid(d.seasons,se,ep,(s,e)=>goR(nUrl([s,e])),slug)):null);
   const mine=()=>document.body.contains(box);
   let data;try{data=await streamApi(id,slug,d.series?se:0,d.series?ep:0)}catch(e){if(mine()){msg.textContent=e.cancelled?"Please finish the quick check to play this video. Open the video again to retry.":(e.status===403||e.status===429)&&e.message?e.message:"Error"+(e.status?" "+e.status:"")+": "+(e.message||"server error");if(e.login){msg.append(" ",h("button",{class:"pri",style:"margin-top:8px",onclick:authModal},"Sign in"))}}return}
@@ -2064,7 +2105,7 @@ async function watch(id,slug,se,ep){
     if(x.kind==="hls"&&window.Hls&&Hls.isSupported()){let nt=0,mt=0,mtT=0;
       hls=new Hls({xhrSetup:(x,u)=>{try{if(/\/p\?/.test(u))x.setRequestHeader("X-Device",DID)}catch(e){}},maxBufferLength:30,backBufferLength:60,capLevelToPlayerSize:true,startFragPrefetch:true,manifestLoadingMaxRetry:3,fragLoadingMaxRetry:4});
       hls.loadSource(x.url);hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED,()=>{video.play().catch(hide);if(VB_ON()&&vbInit())vbApply()});
+      hls.on(Hls.Events.MANIFEST_PARSED,()=>{const k=qPick(hls.levels.map(l=>l.height));if(k>=0&&hls.levels.length>1){qSel=k;hls.currentLevel=k}video.play().catch(hide);if(VB_ON()&&vbInit())vbApply()});
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED,pickAudio);
       hls.on(Hls.Events.FRAG_BUFFERED,()=>{nt=0});
       hls.on(Hls.Events.ERROR,(_e,er)=>{if(!er.fatal){if(/audio/i.test(String(er.details))&&!window.__aerr){window.__aerr=1;clog({type:"hls-audio-err",d:er.details,code:er.response&&er.response.code})}return}clog({type:"hls",t:er.type,d:er.details,code:er.response&&er.response.code,url:String(er.url||"").slice(0,500)});
@@ -2080,15 +2121,16 @@ async function watch(id,slug,se,ep){
       else{vbWhy=!AC?"no Web Audio in this browser":"mode is Normal";run()}}}
   /* settings menu (gear in the player): speed, quality, source, audio, language, subtitles, screen, picture, autoplay */
   const rows=()=>{const r=[],q=hls&&hls.levels&&hls.levels.length>1;
-    r.push({label:"Playback speed",val:video.playbackRate+"×",opts:[0.5,0.75,1,1.25,1.5,2].map(v=>({t:v+"×",on:video.playbackRate===v,f:()=>{video.playbackRate=v}}))});
-    if(q)r.push({label:"Quality",val:qSel<0?"Auto":(hls.levels[qSel]||{}).height+"p",opts:[{t:"Auto",on:qSel<0,f:()=>{qSel=-1;hls.currentLevel=-1}},...hls.levels.map((l,k)=>({l,k})).sort((a,b)=>b.l.height-a.l.height).map(({l,k})=>({t:l.height+"p",on:qSel===k,f:()=>{qSel=k;hls.currentLevel=k}}))]});
-    if(src.length>1)r.push({label:"Source",val:src[cur].label,opts:src.map((y,j)=>({t:y.label,on:j===cur,f:()=>{tried.clear();play(j)}}))});
+    r.push({label:"Playback speed",val:video.playbackRate+"×",opts:[0.5,0.75,1,1.25,1.5,2].map(v=>({t:v+"×",on:video.playbackRate===v,f:()=>{video.defaultPlaybackRate=v;video.playbackRate=v;store.set("spd",String(v))}}))});
+    if(q)r.push({label:"Quality",val:qSel<0?"Auto":(hls.levels[qSel]||{}).height+"p",opts:[{t:"Auto",on:qSel<0,f:()=>{store.set("qh","0");qSel=-1;hls.currentLevel=-1}},...hls.levels.map((l,k)=>({l,k})).sort((a,b)=>b.l.height-a.l.height).map(({l,k})=>({t:l.height+"p",on:qSel===k,f:()=>{store.set("qh",String(l.height));qSel=k;hls.currentLevel=k}}))]});
+    if(src.length>1)r.push({label:"Source",val:src[cur].label,opts:src.map((y,j)=>({t:y.label,on:j===cur,f:()=>{if(y.kind!=="hls"&&+y.res)store.set("qh",String(+y.res));tried.clear();play(j)}}))});
     if(hls&&hls.audioTracks&&hls.audioTracks.length>1)r.push({label:"Audio track",val:(hls.audioTracks[hls.audioTrack]||{}).name||"",opts:hls.audioTracks.map((t,k)=>({t:t.name||t.lang||"Track "+(k+1),on:hls.audioTrack===k,f:()=>{hls.audioTrack=k}}))});
     else{const na=video.audioTracks;if(na&&na.length>1){const L=[...na];r.push({label:"Audio track",val:(L.find(t=>t.enabled)||{}).label||(L.find(t=>t.enabled)||{}).language||"",opts:L.map((t,k)=>({t:t.label||t.language||"Track "+(k+1),on:!!t.enabled,f:()=>{L.forEach((x,j)=>x.enabled=j===k)}}))})}}
     if((src[cur]&&src[cur].kind==="hls"&&hls)||AF||(src[cur]&&src[cur].kind==="mp4"))r.push({label:"Audio mode (if voices are missing)",val:(!AF&&(src[cur]||{}).kind!=="hls")?"Not active ("+(vbWhy||"checking")+")":{"0":"Normal","1":"Voice boost","2":"All channels"}[VB_MODE()],opts:[["1","Voice boost (default)"],["2","All channels mix"],["0","Normal"]].map(([v,t])=>({t,on:VB_MODE()===v,f:()=>{store.set("vbm",v);if(AF){vbApply();return}if((src[cur]||{}).kind==="hls"){if(vbInit())vbApply();return}tried.clear();play(cur)}}))});
     if(d.dubs.length>1)r.push({label:"Language",val:(d.dubs.find(x=>String(x.id)===String(id))||{}).lang||"",opts:d.dubs.map(x=>({t:x.lang,on:String(x.id)===String(id),f:()=>{if(String(x.id)!==String(id))goR("#/watch/"+x.id+"/"+x.slug+"/"+se+"/"+ep)}}))});
     if(caps.length)r.push({label:"Subtitles",val:subIdx<0?"Off":(caps[subIdx]||{}).lang,opts:[{t:"Off",on:subIdx<0,f:()=>setSub(-1)},...caps.map((c,k)=>({t:c.lang,on:subIdx===k,f:()=>setSub(k)}))]});
     else r.push({label:"Subtitles",val:"Not available",opts:[]});
+    if(caps.length)[["Subtitle size","subsz",SUBSZ,"100"],["Subtitle background","subbg",SUBBG,"shade"]].forEach(([label,k,L,def])=>{const now=subOpt(k,L,def);r.push({label,val:L.find(o=>o[0]===now)[1],opts:L.map(([v,t])=>({t,on:v===now,f:()=>{store.set(k,v);subCss()}}))})});
     r.push({label:"Screen",val:(FITS.find(f=>f[0]===fitNow)||FITS[0])[1],opts:FITS.map(([v,l])=>({t:l,on:v===fitNow,f:()=>{fitNow=v;video.style.objectFit=v;store.set("fit",v)}}))});
     r.push({label:"Picture mode",val:PICS[picNow][0],opts:Object.keys(PICS).map(k=>({t:PICS[k][0],on:k===picNow,f:()=>{setPic(k)}}))});
     r.push({label:"Auto brightness",val:abMode==="0"?"Off":!abOK?"Not available for this video":abMode==="f"?"Fast":"Smooth",opts:[["0","Off"],["f","Fast"],["s","Smooth"]].map(([v,t])=>({t,on:abMode===v,f:()=>{abMode=v;store.set("ab",v);abStart()}}))});
@@ -2098,7 +2140,8 @@ async function watch(id,slug,se,ep){
   api("/api/captions/"+id+"?detail_path="+encodeURIComponent(slug)+"&id="+encodeURIComponent((data.cap&&data.cap.id)||"")+"&fmt="+((data.cap&&data.cap.fmt)||"MP4")+"&ids="+encodeURIComponent(((data.cap&&data.cap.ids)||[]).join(","))).then(j=>{if(!mine())return;caps=j.captions||[];
     caps.forEach(c=>video.append(h("track",{kind:"subtitles",label:c.lang,src:c.url})));
     const k=caps.findIndex(c=>c.lang===store.get("sub"));if(k>=0)setTimeout(()=>setSub(k),300)}).catch(()=>{});
-  play(0)}
+  let first=0;if(src[0].kind!=="hls"){const k=qPick(src.map(y=>y.kind!=="hls"&&!y.backup?+y.res:0));if(k>=0)first=k}
+  play(first)}
 
 /* ---------- router ---------- */
 
