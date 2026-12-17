@@ -1236,6 +1236,10 @@ html.lite .lib .card{animation:none}
 .acts{display:flex;flex-direction:column;gap:12px}.acts .sub{margin-top:0!important}.acts .sub:empty{display:none}
 .nav{transition:translate .3s cubic-bezier(.2,.8,.2,1),opacity .3s}
 html:not(.tv) .nav.away{translate:0 calc(100% + 32px);opacity:0;pointer-events:none}
+/* details page: Watch now full width, the other two share the line below */
+html:not(.tv) .hero.dh .row2{display:grid!important;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:520px}
+html:not(.tv) .hero.dh .row2>button{width:100%!important;min-width:0;height:52px;margin:0!important;padding:0 12px!important;border-radius:999px;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+html:not(.tv) .hero.dh .row2>.pri{grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -1393,9 +1397,14 @@ function posterEl(i){const w=h("div",{class:"pw"}),f=()=>h("div",{class:"ph"},((
   else{w.append(f());w.classList.add("ok");if(i.fix&&i.slug)getDet(i.slug).then(d=>{if(d&&d.poster)put(d.poster,false)}).catch(()=>{})}
   return w}
 const KINDL={tv:"Series",anime:"Anime",short:"Short"};
+/* language label on every card: from the list itself, else from the title "[Hindi]", else remembered from an earlier list */
+const LANGBY=(()=>{try{return JSON.parse(store.get("jf_lang")||"{}")}catch(e){return{}}})();let langT=0;
+const langOf=i=>{let l=i.badge||tagsOf(i.name).find(t=>!/cam|^ts$|rip|web-dl/i.test(t))||"";
+  if(l&&i.slug&&LANGBY[i.slug]!==l){LANGBY[i.slug]=l;clearTimeout(langT);langT=setTimeout(()=>{try{store.set("jf_lang",JSON.stringify(Object.fromEntries(Object.entries(LANGBY).slice(-1500))))}catch(e){}},800)}
+  return l||(i.slug&&LANGBY[i.slug])||""};
 const card=i=>{const w=posterEl(i),kl=typeof kindOf==="function"?(KINDL[kindOf(i,"")]||"Movie"):"",ov=kl?h("div",{class:"ov"},h("span",{class:"lg"},kl),i.year?h("span",{class:"en"},i.year):null):null;if(ov)w.append(ov);
   const sub=[(i.genre||"").split(",")[0].trim(),i.country&&i.country.split(",")[0].trim()].filter(Boolean).join(" · ");
-  return h("button",{class:"card",onclick:()=>open(i)},w,i.rating?h("div",{class:"rt"},"\u2605 "+i.rating):null,i.badge?h("div",{class:"badge"},i.badge):null,h("div",{class:"t"},h("b",{},cleanName(i.name)),sub?h("small",{},sub):null))};
+  return h("button",{class:"card",onclick:()=>open(i)},w,i.rating?h("div",{class:"rt"},"\u2605 "+i.rating):null,langOf(i)?h("div",{class:"badge"},langOf(i)):null,h("div",{class:"t"},h("b",{},cleanName(i.name)),sub?h("small",{},sub):null))};
 const railBox=(items,cls,mkf)=>{const r=h("div",{class:"rail"+(cls?" "+cls:"")},items.map(mkf||(i=>card(i)))),w=h("div",{class:"rw at0"},r);
   const mk=d=>h("button",{class:"rb "+(d<0?"l":"r"),"aria-label":d<0?"Previous":"Next",tabindex:"-1",onclick:()=>r.scrollBy({left:d*r.clientWidth*.85,behavior:"smooth"})},d<0?"‹":"›");
   w.append(mk(-1),mk(1));
@@ -1618,7 +1627,7 @@ function openSearch(){if(document.querySelector(".so"))return;
       try{rec=new SR();rec.lang="en-IN";rec.onresult=e=>{if(closed)return;inp.value=e.results[0][0].transcript.replace(/[.?!]+$/,"");inp.placeholder=hint;run()};
         rec.onerror=e=>{inp.value="";inp.placeholder=e.error==="not-allowed"?"Allow microphone access":"Could not hear, try again";draw()};rec.onend=done;rec.start();mic.classList.add("on");inp.value="";inp.placeholder="Listening\u2026"}catch(e){done()}}}
   const ov=h("div",{class:"so"},h("div",{class:"sobar"},inp,mic,h("button",{class:"socancel",onclick:close},"Cancel")),body);
-  const row=(i,term,rank)=>h("button",{class:"sr",onclick:()=>{addRecent(term||cleanName(i.name));close();open(i)}},rank?h("span",{class:"rk"},String(rank)):null,h("div",{class:"th"},posterEl(i)),h("div",{style:"min-width:0"},h("b",{},hiName(cleanName(i.name),term)),h("small",{},subOf(i)+(i.__mid?" \u00b7 18+":""))));
+  const row=(i,term,rank)=>h("button",{class:"sr",onclick:()=>{addRecent(term||cleanName(i.name));close();open(i)}},rank?h("span",{class:"rk"},String(rank)):null,h("div",{class:"th"},posterEl(i)),h("div",{style:"min-width:0"},h("b",{},hiName(cleanName(i.name),term)),h("small",{},[langOf(i),subOf(i),i.__mid?"18+":""].filter(Boolean).join(" \u00b7 "))));
   function draw(){body.replaceChildren();const rc=getRecent();
     if(rc.length)body.append(h("div",{class:"sohd"},"Recent searches",h("button",{onclick:()=>{setRecent([]);draw()}},"Clear")),
       h("div",{class:"rec"},rc.map(t=>h("span",{class:"chip"},h("span",{onclick:()=>{inp.value=t;run()}},t),h("i",{onclick:()=>{setRecent(getRecent().filter(x=>x!==t));draw()}},"\u2715")))));
@@ -1794,7 +1803,8 @@ async function show(slug,id){
   $app.replaceChildren(h("div",{class:"hero sk"}));let d;
   try{d=await getDet(slug)}catch(e){$app.replaceChildren(h("div",{class:"state"},"Unable to load details."));return}
   await meReady;const last=PROG.find(p=>String(p.sid)===String(id));loadSeen(id);
-  const soon=isSoon(slug,d);
+  /* a series with older seasons stays watchable even while its next season is in "Coming soon" */
+  const flag=isSoon(slug,d),newSe=flag&&d.series&&d.real&&d.seasons.length>1,soon=flag&&!newSe;
   const play=(se,ep)=>go("#/watch/"+id+"/"+slug+"/"+se+"/"+ep),first=d.series?d.seasons[0]:{se:0};
   const inList=()=>favs.some(f=>f.slug===slug),item={slug,subject_id:id,name:d.title,poster_url:d.poster,rating:d.rating};
   const favTxt=()=>inList()?"\u2713 In My List":"+ My List";
@@ -1812,6 +1822,7 @@ async function show(slug,id){
       d.genres.length?h("div",{class:"hg"},d.genres.slice(0,8).map(g=>h("span",{},g))):null,
       hd,more,
       soon?h("div",{class:"soonnote"},"Coming soon \u2014 add it to My List and watch it when it arrives."):null,
+      newSe?h("div",{class:"soonnote"},"New season coming soon \u2014 older seasons are ready to watch."):null,
       h("div",{class:"row2"},soon?null:h("button",{class:"pri",onclick:()=>last&&last.slug===slug?play(last.season,last.episode):play(first.se,d.series?1:0)},last&&last.slug===slug?(d.series?"\u25b6 Continue S"+last.season+" E"+last.episode:"\u25b6 Resume"):"\u25b6 Watch now"),fb,shareBtn("glass",d.title))))),
     d.series&&!soon?epGrid(d.seasons,0,0,play,slug):null)}
 
