@@ -2065,6 +2065,8 @@ async function watch(id,slug,se,ep){
     h("div",{class:"panel slim"},d.series?h("label",{class:"chk"},auto,"Play next episode automatically"):null,h("div",{class:"acts"},dlb,shareBtn("btn",title),dlMsg)),
     d.series&&d.seasons.length?h("div",{class:"epbox"},epGrid(d.seasons,se,ep,(s,e)=>goR(nUrl([s,e])),slug)):null);
   const mine=()=>document.body.contains(box);
+  /* last guard: a player that is no longer on screen is silenced at once */
+  ["play","playing"].forEach(n=>video.addEventListener(n,()=>{if(!mine()){video.pause();video.removeAttribute("src");video.load()}}));
   if(langBox)setTimeout(()=>{const c=langBox.querySelector('[aria-pressed="true"]');if(!c||!mine())return;const a=c.getBoundingClientRect(),b=langBox.getBoundingClientRect();langBox.scrollTo({left:langBox.scrollLeft+a.left-b.left-(b.width-a.width)/2,behavior:"smooth"})},350);
   let data;try{data=await streamApi(id,slug,d.series?se:0,d.series?ep:0)}catch(e){if(mine()){msg.textContent=e.cancelled?"Please finish the quick check to play this video. Open the video again to retry.":(e.status===403||e.status===429)&&e.message?e.message:"Error"+(e.status?" "+e.status:"")+": "+(e.message||"server error");if(e.login){msg.append(" ",h("button",{class:"pri",style:"margin-top:8px",onclick:authModal},"Sign in"))}}return}
   if(!mine())return;const src=data.sources||[];if(src.length)unmarkComing(slug);if(!src.length){msg.style.whiteSpace="pre-wrap";msg.textContent=(data.note||"No stream is available for this title.")+(data.why?"\n\n"+data.why:"");try{console.warn("stream",data)}catch(_){}return}
@@ -2127,7 +2129,7 @@ async function watch(id,slug,se,ep){
   let lastT=0,rc=0,okAt=0,fresh=0,wdT=0,wdN=0;
   video.addEventListener("timeupdate",()=>{const t=video.currentTime;if(t>5&&isFinite(t)&&!video.seeking)lastT=t});
   video.addEventListener("playing",()=>{okAt=Date.now()});
-  const reconnect=async why=>{clog({type:"reconnect",why,t:Math.round(lastT)});if(Date.now()-okAt>25000)rc=0;
+  const reconnect=async why=>{if(!mine())return false;clog({type:"reconnect",why,t:Math.round(lastT)});if(Date.now()-okAt>25000)rc=0;
     if(rc<2){rc++;msg.style.display="flex";msg.textContent="Reconnecting...";const k=cur;setTimeout(()=>{if(cur===k){tried.clear();play(k)}},700*rc);return true}
     if(!fresh){fresh=1;try{msg.style.display="flex";msg.textContent="Refreshing stream...";const nd=await streamApi(id,slug,d.series?se:0,d.series?ep:0);
       if(nd&&nd.sources&&nd.sources.length){src.splice(0,src.length,...nd.sources);tried.clear();play(Math.min(cur,src.length-1));setTimeout(()=>{fresh=0},60000);return true}}catch(e){}fresh=0}
@@ -2138,7 +2140,7 @@ async function watch(id,slug,se,ep){
         if(nx>=0)video.currentTime=nx+.05;else if(hls)hls.startLoad(t)}
       else if(wdN>=10){wdN=0;if(lastT>10)reconnect("frozen")}}
     else{wdN=0;wdT=t}},2000));
-  function play(i){const t0=(video.currentTime>5&&isFinite(video.currentTime))?video.currentTime:lastT;if(t0>10&&isFinite(t0))resume=t0;cur=i;tried.add(i);if(hls){hls.destroy();hls=null}qSel=-1;msg.style.display="flex";msg.textContent="Loading…";
+  function play(i){if(!mine())return;const t0=(video.currentTime>5&&isFinite(video.currentTime))?video.currentTime:lastT;if(t0>10&&isFinite(t0))resume=t0;cur=i;tried.add(i);if(hls){hls.destroy();hls=null}qSel=-1;msg.style.display="flex";msg.textContent="Loading…";
     const x=src[i],hide=()=>{msg.style.display="none";buf.style.display="none"};
     const bad=t=>{msg.style.display="flex";msg.replaceChildren(h("div",{style:"font-size:12px;word-break:break-all;padding:0 8px;max-height:130px;overflow:auto"},t||"This stream failed to load.",h("div",{style:"margin-top:12px"},h("button",{class:"chip",onclick:()=>{tried.clear();play(cur)}},"↻ Retry"))))};
     const fb=()=>{let n=src.findIndex((s,j)=>!tried.has(j)&&s.backup&&!x.backup&&s.kind===x.kind&&s.res===x.res);if(n<0)n=src.findIndex((_,j)=>!tried.has(j));if(n<0)return false;msg.textContent="Trying another source…";play(n);return true};
@@ -2162,12 +2164,12 @@ async function watch(id,slug,se,ep){
         if(er.type===Hls.ErrorTypes.NETWORK_ERROR&&x.url.indexOf("/p?")>=0&&nt++<3){buf.style.display="block";setTimeout(()=>hls&&hls.startLoad(video.currentTime||-1),1500*nt)}
         else if(er.type===Hls.ErrorTypes.MEDIA_ERROR&&(((Date.now()-mtT>60000)&&(mt=0)),(mtT=Date.now()),mt++<3)){if(mt===2)hls.swapAudioCodec();hls.recoverMediaError()}
         else{const fail=()=>{if(!fb())bad("Stream failed: "+er.type+" / "+er.details+(er.response&&er.response.code?" / HTTP "+er.response.code:""))};if(lastT>10)reconnect("hls "+er.details).then(ok=>{if(!ok)fail()});else fail()}})}
-    else{const run=()=>{video.src=x.url;video.play().catch(hide)},AC=window.AudioContext||window.webkitAudioContext;
+    else{const run=()=>{if(!mine())return;video.src=x.url;video.play().catch(hide)},AC=window.AudioContext||window.webkitAudioContext;
       /* MP4: Web Audio needs a CORS-readable source. Probe first; only when it passes is the audio mixer used, otherwise the video plays exactly as before. */
       if(AC&&x.kind!=="hls"&&x.url&&(VB_ON()||AF)){
         fetch(x.url,{headers:{Range:"bytes=0-1"},signal:(()=>{try{const ac=new AbortController();setTimeout(()=>ac.abort(),30000);return ac.signal}catch(e){return undefined}})()}).then(r=>{if(!(r.status===200||r.status===206))throw new Error("status "+r.status);try{r.body&&r.body.cancel()}catch(e){}
-          if(cur!==i)return;video.crossOrigin="anonymous";if(vbInit())vbApply();run()})
-        .catch(e=>{if(cur!==i)return;vbWhy=String((e&&e.message)||e).slice(0,60);clog({type:"mp4-cors-probe-failed",err:String(e&&e.message)});if(AF){location.reload();return}video.removeAttribute("crossorigin");run()})}
+          if(cur!==i||!mine())return;video.crossOrigin="anonymous";if(vbInit())vbApply();run()})
+        .catch(e=>{if(cur!==i||!mine())return;vbWhy=String((e&&e.message)||e).slice(0,60);clog({type:"mp4-cors-probe-failed",err:String(e&&e.message)});if(AF){location.reload();return}video.removeAttribute("crossorigin");run()})}
       else{vbWhy=!AC?"no Web Audio in this browser":"mode is Normal";run()}}}
   /* settings menu (gear in the player): speed, quality, source, audio, language, subtitles, screen, picture, autoplay */
   const rows=()=>{const r=[],q=hls&&hls.levels&&hls.levels.length>1;
