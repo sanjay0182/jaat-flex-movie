@@ -1241,6 +1241,21 @@ html:not(.tv) .hero.dh .row2{display:grid!important;grid-template-columns:1fr 1f
 html:not(.tv) .hero.dh .row2>button{width:100%!important;min-width:0;height:52px;margin:0!important;padding:0 12px!important;border-radius:999px;display:flex;align-items:center;justify-content:center;white-space:nowrap}
 html:not(.tv) .hero.dh .row2>.pri{grid-column:1/-1}
 .nav.off{display:none!important}
+
+/* JaatFlix community announcement */
+.jf-update{margin:8px 0 14px;padding:14px 15px 8px;border:1px solid rgba(10,132,255,.32);border-radius:18px;background:linear-gradient(135deg,rgba(10,132,255,.11),var(--panel) 64%);box-shadow:0 8px 22px rgba(10,80,160,.08);color:var(--text)}
+.jf-update-head{display:flex;align-items:center;gap:10px;min-width:0}
+.jf-update-icon{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:18px;font-weight:900;box-shadow:0 5px 13px rgba(10,132,255,.24)}
+.jf-update-heading{min-width:0}
+.jf-update-tag{display:block;color:var(--accent);font-size:9px;font-weight:900;letter-spacing:1.15px;line-height:1.2}
+.jf-update-title{margin:3px 0 0;font-size:14px;line-height:1.3;font-weight:800;letter-spacing:-.15px}
+.jf-update-copy{margin:10px 0 12px;color:var(--dim);font-size:11.5px;line-height:1.58;font-weight:500}
+.jf-update-download{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:37px;padding:8px 14px;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff!important;text-decoration:none!important;font-size:11.5px;font-weight:800;box-shadow:0 5px 14px rgba(10,132,255,.24);transition:transform .15s,filter .15s}
+.jf-update-download:active{transform:scale(.97);filter:brightness(.96)}
+.jf-update-download:focus-visible,.jf-update-clear:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.jf-update-download .jf-dl-icon{font-size:15px;line-height:1}
+.jf-update-clear{display:block;margin:7px 0 0 auto;padding:5px 2px;border:0;background:none;color:var(--dim);font-size:10.5px;font-weight:700}
+.jf-update-clear:active{color:var(--accent)}
 </style>
 </head>
 <body>
@@ -1558,13 +1573,29 @@ const LC={};const T=ms=>new Promise(r=>setTimeout(r,ms));
 const probe=u=>new Promise(res=>{if(!u||LC[u]!==undefined)return res();const im=new Image();im.referrerPolicy="no-referrer";
   im.onload=()=>{LC[u]=im.naturalWidth>im.naturalHeight*1.2;res()};im.onerror=()=>{LC[u]=false;res()};im.src=u});
 async function home(){
-  $app.replaceChildren(h("div",{class:"hero sk"}),...skRail(),...skRail());
-  const TK=isTab(CAT);let R;try{R=TK?(HC["tab:"+CAT]||(HC["tab:"+CAT]=await api("/tab/"+CAT))):(HC[TAB]||(HC[TAB]=await api("/home"+(TAB?"?tab="+encodeURIComponent(TAB):""))))}catch(e){$app.replaceChildren(errState("Can\u2019t connect","Check your internet and try again."));return}
+  const noticeKey="jf_vidbox_notice_dismissed_v1";
+  let noticeDismissed=store.get(noticeKey)==="1";
+  let notice=null;
+  if(!noticeDismissed){
+    notice=h("section",{class:"jf-update","aria-label":"JaatFlix community announcement"},
+      h("div",{class:"jf-update-head"},
+        h("span",{class:"jf-update-icon","aria-hidden":"true"},"✦"),
+        h("div",{class:"jf-update-heading"},
+          h("span",{class:"jf-update-tag"},"COMMUNITY UPDATE"),
+          h("h2",{class:"jf-update-title"},"A quick update for our 10K+ family"))),
+      h("p",{class:"jf-update-copy"},"JaatFlix started with MovieBox as its foundation. MovieBox has now shifted to a premium, pay-to-play model, so please be careful with unofficial websites or apps claiming to offer free MovieBox access — some may be fake. We’re currently checking out VidBox, which brings multiple free streaming providers together in one place. For now, we’re only trying it for viewing; no account has been created. JaatFlix development is ongoing, and we hope for your understanding and continued support."),
+      h("a",{class:"jf-update-download",href:"https://github.com/jaat888/vidboc.cc-app-ads-blick/raw/main/app-debug.apk",target:"_blank",rel:"noopener noreferrer",download:"VidBox.apk"},
+        h("span",{class:"jf-dl-icon","aria-hidden":"true"},"↓"),"Download VidBox"),
+      h("button",{class:"jf-update-clear",type:"button",onclick:()=>{noticeDismissed=true;store.set(noticeKey,"1");notice.remove() }},"Clear notification"));
+  }
+  $app.replaceChildren(...(notice?[notice]:[]),h("div",{class:"hero sk"}),...skRail(),...skRail());
+  const TK=isTab(CAT);let R;try{R=TK?(HC["tab:"+CAT]||(HC["tab:"+CAT]=await api("/tab/"+CAT))):(HC[TAB]||(HC[TAB]=await api("/home"+(TAB?"?tab="+encodeURIComponent(TAB):""))))}catch(e){$app.replaceChildren(...(notice&&!noticeDismissed?[notice]:[]),errState("Can\u2019t connect","Check your internet and try again."));return}
   if(!TABS.length&&!TK)TABS=R.tabs||[];const HOME=dropReleased(R.sections||[]);
   const ban=(HOME.find(s=>s.section==="Banner")||{items:[]}).items.slice(0,5);
   const rest=HOME.filter(s=>s.section!=="Banner"&&!/free\s*now/i.test(s.section||"")&&(s.kind!=="filter"&&s.items&&s.items.length)).sort((a,b)=>(/short/i.test(a.section)?1:0)-(/short/i.test(b.section)?1:0));
   await Promise.all([Promise.race([meReady,T(450)]),ban.length?Promise.race([probe(ban[0].poster_url),T(1200)]):0]);
   const frag=[];
+  if(notice&&!noticeDismissed)frag.push(notice);
   const cont=ME&&!TAB&&CAT==="all"?PROG.filter(p=>p.slug&&p.sid&&notMid(p)):[];
   const meLate=!ME&&!TAB&&CAT==="all";
   if(ban.length&&(CAT==="all"||TK)){const box=h("div",{class:"hero"}),N=ban.length,D=LITE?10000:6000;let i=0,hT=0,sx=0,sy=0;
