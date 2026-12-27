@@ -247,6 +247,10 @@ IN_IP = os.getenv("IN_FAKE_IP", "49.205.120.45")
 INH = {"X-Forwarded-For": IN_IP, "X-Real-IP": IN_IP, "CF-Connecting-IP": IN_IP, "CF-IPCountry": "IN"}
 H.update(INH)
 H.update(json.loads(os.getenv("MB_HEADERS", "{}")))  # extra headers can be supplied as JSON via the environment
+# MovieBox update (Dec 2026): /subject/play and /subject/download now answer with a 23 s ad clip unless these two
+# headers are sent - and the trailing character MUST be a non-breaking space (\u00a0), not a normal space.
+# Also the Referer has to be the exact play-page URL (built in stream()), not just the domain.
+MB_PLAY_H = {b"x-fetc-url": b"h5sec\xa0", b"x-fetch-thief": b"everyday\xa0"}
 _tok = {"v": "", "t": 0}
 _ref = {"v": "https://netfilm.world/"}
 
@@ -1096,7 +1100,8 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
     ref = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={se}&detailEp={ep}&lang=en"
     _ref["v"] = dom + "/"
     play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se}&ep={ep}&detailPath={detail_path}"
-    PH = {"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI, "Accept-Language": "en-IN,en;q=0.9", **INH}
+    PH = {"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI,
+          "Accept-Language": "en-IN,en;q=0.9", "X-Request-Lang": "en", **INH, **MB_PLAY_H}
     _relayed = await _relay_play(subject_id, detail_path, se, ep)
     _via_relay = bool(_relayed)   # stream url was issued to the Space's IP -> only the Space may fetch it
     pr = {}
@@ -1159,7 +1164,8 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
             if _via_relay:
                 _dl = await _relay_download(subject_id, detail_path, used[0], used[1]) or {}
             else:
-                _dl = await call(f"{dom}/wefeed-h5api-bff/subject/download?subjectId={subject_id}&se={used[0]}&ep={used[1]}&detailPath={detail_path}", hdr={**PH, "Referer": ref})
+                _du = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={used[0]}&detailEp={used[1]}&lang=en"
+                _dl = await call(f"{dom}/wefeed-h5api-bff/subject/download?subjectId={subject_id}&se={used[0]}&ep={used[1]}&detailPath={detail_path}", hdr={**PH, "Referer": _du})
             _dsrc = []
             for x in ((_dl.get("data") or {}).get("downloads") or []):
                 if isinstance(x, dict) and x.get("url"):
@@ -1897,7 +1903,7 @@ async def probe(cdn: int = 0, u: str = ""):
                         it = items[0]
                         ref = f"{dom}/spa/videoPlayPage/movies/{it['detailPath']}?id={it['subjectId']}&type=/movie/detail&detailSe=0&detailEp=0&lang=en"
                         play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={it['subjectId']}&se=0&ep=0&detailPath={it['detailPath']}"
-                        pr = await call(play, hdr={"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI, **INH})
+                        pr = await call(play, hdr={"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI, **INH, **MB_PLAY_H})
                         pd = pr.get("data") or {}
                         us = [x.get("url") for x in (pd.get("streams") or []) if x.get("url")]
                         test_url = us[0] if us else ""
