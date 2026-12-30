@@ -1317,14 +1317,16 @@ async function mbResolve(id,slug,se,ep){
   /* MovieBox Dec-2026: play/download return the real streams only when these two headers are present. The last
      character must be a non-breaking space (\u00a0), a normal space does not work. */
   const H={...H0,Authorization:"Bearer "+tok,"X-Request-Lang":"en","x-fetc-url":"h5sec\u00a0","x-fetch-thief":"everyday\u00a0"};
+  /* Dec 30 2026: /subject/play also sends x-fetch-thief1 (download does not) */
+  const HP={...H,"x-fetch-thief1":"everyday1\u00a0"};
   const dj=await(await F(MBAPI+"/media-player/get-domain",H,"https://moviebox.ph/",1)).json();
   const dom=((typeof dj.data==="string"?dj.data:"")||"https://netfilm.world").replace(/\/+$/,"");
   const combos=[[se,ep]];if(ep===0)combos.push([1,1],[0,1]);if(se===0&&ep>0)combos.push([1,ep]);if(se>0)combos.push([0,ep]);
-  const q=(s,e)=>"?subjectId="+encodeURIComponent(id)+"&se="+s+"&ep="+e+"&detailPath="+encodeURIComponent(slug);
+  const q=(s,e)=>"?subjectId="+encodeURIComponent(id)+"&se="+s+"&ep="+e+"&seep=all&detailPath="+encodeURIComponent(slug);
   const pref=(s,e)=>dom+"/spa/videoPlayPage/movies/"+slug+"?id="+id+"&type=/movie/detail&detailSe="+s+"&detailEp="+e+"&lang=en";
   let pd=null,used=null,why="";
   for(const[s,e]of combos.slice(0,4)){
-    let j={};try{const rp=await F(dom+"/wefeed-h5api-bff/subject/play"+q(s,e),H,pref(s,e),0);why="http "+rp.status;j=await rp.json()}catch(x){why+=" "+x.message}
+    let j={};try{const rp=await F(dom+"/wefeed-h5api-bff/subject/play"+q(s,e),HP,pref(s,e),0);why="http "+rp.status;j=await rp.json()}catch(x){why+=" "+x.message}
     if(j.data&&j.data.hasResource){pd=j.data;used=[s,e];break}
     if(j&&(j.code!=null||j.message))why="code "+j.code+" "+(j.message||"")}
   if(!pd)throw new Error("no resource ("+why+" | "+dom+")");
@@ -1838,11 +1840,14 @@ const applySeen=()=>document.querySelectorAll(".ep[data-k]").forEach(b=>{const s
 async function loadSeen(id){SEENSET=new Set();if(!ME)return;try{SEENSET=new Set((await api("/api/seen/"+id)).seen||[]);applySeen()}catch(e){}}
 
 /* ---------- detail ---------- */
+/* slug fallback: "harry-potter-hindi-YwReJABATJ5" -> "Harry Potter Hindi" (only used when the real title is missing) */
+const slugTitle=s=>{const p=String(s||"").split("-");if(p.length>1&&/^[a-z0-9]{8,}$/i.test(p[p.length-1]))p.pop();return p.map(w=>w?w[0].toUpperCase()+w.slice(1):"").join(" ").trim()||String(s||"")};
 async function getDet(slug){if(DET[slug])return DET[slug];const d=await api("/detail/"+slug),s=(d.data&&d.data.subject)||{},r=(d.data&&d.data.resource)||{};
+  if(!(d.data&&d.data.subject))throw new Error("detail not found");   /* not cached: a retry (or another host) can still succeed */
   const sh7=s.subjectType===7;   /* shorts are episodic mini-dramas: they need an episode list too */
   let seasons=(r.seasons||[]).filter(x=>sh7?x.se>=0:x.se>0).map(x=>({se:+x.se,n:+(x.maxEp||x.allEp||0)||12}));
   const series=s.subjectType===2||sh7||seasons.length>0;if(series&&!seasons.length)seasons=[{se:1,n:12}];
-  return DET[slug]={title:cleanName(s.title||slug),tags:tagsOf(s.title),poster:(s.cover&&s.cover.url)||"",desc:s.description||"",rating:s.imdbRatingValue,year:(s.releaseDate||"").slice(0,4),rel:s.releaseDate||"",real:(r.seasons||[]).length>0,genres:(s.genre||"").split(",").map(x=>x.trim()).filter(Boolean),series,short:sh7,seasons,dubs:(()=>{const raw=[].concat((d.data&&d.data.dubs)||[],s.dubs||[],r.dubs||[]),seen=new Set(),o=[];
+  return DET[slug]={title:s.title?cleanName(s.title):slugTitle(slug),tags:tagsOf(s.title),poster:(s.cover&&s.cover.url)||"",desc:s.description||"",rating:s.imdbRatingValue,year:(s.releaseDate||"").slice(0,4),rel:s.releaseDate||"",real:(r.seasons||[]).length>0,genres:(s.genre||"").split(",").map(x=>x.trim()).filter(Boolean),series,short:sh7,seasons,dubs:(()=>{const raw=[].concat((d.data&&d.data.dubs)||[],s.dubs||[],r.dubs||[]),seen=new Set(),o=[];
     raw.forEach(x=>{if(!x||!x.subjectId||!x.detailPath||seen.has(String(x.subjectId)))return;seen.add(String(x.subjectId));o.push({id:x.subjectId,slug:x.detailPath,lang:x.lanName||x.lanCode||x.name||"Dub"})});
     /* the API often lists only the OTHER dubs: add this title itself so the menu has every language */
     if(o.length&&s.subjectId&&!seen.has(String(s.subjectId))){const m=(s.title||"").match(/\[([^\]]+)\]/);o.unshift({id:s.subjectId,slug:s.detailPath||slug,lang:m?m[1]:"Original"})}
@@ -2050,7 +2055,7 @@ function shareBtn(cls,title){const b=h("button",{class:cls},"Share");b.onclick=a
 
 async function watch(id,slug,se,ep){
   $app.classList.add("w");
-  se=+se;ep=+ep;let d;try{d=await getDet(slug)}catch(e){d={title:slug,series:se>0,seasons:[],dubs:[]}}
+  se=+se;ep=+ep;let d;try{d=await getDet(slug)}catch(e){d={title:slugTitle(slug),series:se>0,seasons:[],dubs:[]}}
   const video=h("video",{playsinline:true,autoplay:true,preload:"auto"}),buf=h("div",{class:"buf"},"Buffering…"),
     msg=h("div",{class:"msg"},"Finding stream… this may take 10–20 seconds."),box=h("div",{class:"player"},video,buf,msg);if(document.documentElement.classList.contains("pfs"))box.classList.add("fs");video.setAttribute("controlsList","nodownload noremoteplayback");box.addEventListener("contextmenu",e=>e.preventDefault());{const sp0=+store.get("spd")||1;video.defaultPlaybackRate=sp0;video.playbackRate=sp0}subCss();if(d.short)box.classList.add("tall");video.addEventListener("loadedmetadata",()=>{if(video.videoWidth)box.classList.toggle("tall",video.videoWidth/(video.videoHeight||1)<.9)});
   const title=d.title+(d.series?" · S"+se+" E"+ep:"");

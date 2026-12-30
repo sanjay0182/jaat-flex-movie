@@ -251,6 +251,10 @@ H.update(json.loads(os.getenv("MB_HEADERS", "{}")))  # extra headers can be supp
 # headers are sent - and the trailing character MUST be a non-breaking space (\u00a0), not a normal space.
 # Also the Referer has to be the exact play-page URL (built in stream()), not just the domain.
 MB_PLAY_H = {b"x-fetc-url": b"h5sec\xa0", b"x-fetch-thief": b"everyday\xa0"}
+# Dec 30 2026: /subject/play now ALSO needs the header x-fetch-thief1 and the query parameter  seep=all
+# (without seep=all the answer is again the 23 s ad clip, even with the headers).
+MB_PLAY_H2 = {**MB_PLAY_H, b"x-fetch-thief1": b"everyday1\xa0"}
+SEEP = "&seep=all"
 _tok = {"v": "", "t": 0}
 _ref = {"v": "https://netfilm.world/"}
 
@@ -322,6 +326,43 @@ async def _resolve_host():
     except Exception as e:
         _hostmem["t"] = time.time() - 21600 + 600       # retry in 10 min
         print("[HOST] redirect check failed (%r) - keeping %s" % (e, HOST), flush=True)
+
+
+# MovieBox serves a DIFFERENT catalogue on every host: after moviebox.ph started redirecting to moviebox.ac,
+# titles that only exist on movieboxhd.net (e.g. new Hindi releases like "Harry Potter [Hindi]") answered
+# HTTP 404 "subject not found" on /detail. The title page then fell back to the raw slug (no proper name,
+# empty season list -> episodes missing). Every catalogue call therefore also asks the other known hosts
+# (current host first, so nothing changes while it works).
+_FB_HOSTS = [h.strip().lower() for h in os.getenv("MB_FALLBACK_HOSTS", "movieboxhd.net").split(",") if h.strip()]
+
+
+def _hosts():
+    """Hosts to try in order: the host in use first, then the fallbacks."""
+    out = []
+    for h in [HOST] + _FB_HOSTS:
+        if h and h not in out:
+            out.append(h)
+    return out
+
+
+def _hdr_for(host):
+    """Headers with Referer/Origin pointing at that host (MovieBox checks them per host)."""
+    h = dict(H)
+    h["Referer"] = "https://%s/" % host
+    h["Origin"] = "https://%s" % host
+    return h
+
+
+async def call_hosts(path, payload=None, ok=None):
+    """Same API path on every known host (current host first). Returns the first answer accepted by ok(data).
+    Default ok = the call did not fail and `data` is not empty."""
+    d = {}
+    for host in _hosts():
+        d = await call(API + path, payload, hdr=_hdr_for(host))
+        good = ok(d) if ok else (isinstance(d, dict) and bool(d.get("data")) and not d.get("_http") and not d.get("_err"))
+        if good:
+            return d
+    return d
 
 
 async def ensure_token(force=False):
@@ -543,8 +584,8 @@ def _extract(d):
     return [i for i in its if i["slug"]]
 
 
-def _home_url(tab="", page=0):
-    u = f"{API}/home?host={HOST}"
+def _home_url(tab="", page=0, host=None):
+    u = f"{API}/home?host={host or HOST}"
     if tab:
         u += "&tabId=" + quote(tab, safe="")
     if page:
@@ -555,6 +596,14 @@ def _home_url(tab="", page=0):
 @app.get("/home")
 async def home(tab: str = "", page: int = 0):
     d = await call(_home_url(tab, page))
+    if not _sections(d):   # this host gave nothing -> ask the other known hosts
+        for host in _hosts():
+            if host == HOST:
+                continue
+            d2 = await call(_home_url(tab, page, host), hdr=_hdr_for(host))
+            if _sections(d2):
+                d = d2
+                break
     return {"sections": _sections(d), "tabs": _toptabs(d), "platforms": _platforms(d), "_debug": d.get("_http") or d.get("_err")}
 
 
@@ -575,6 +624,16 @@ async def more(id: str = "", url: str = "", title: str = "", page: int = 1, per:
         tried.append({"url": u, "n": len(its), "err": d.get("_http") or d.get("_err")})
         if its:
             return {"items": its, "page": page, "via": u, "tried": tried}
+    # nothing on this host -> try the same candidates on the other known hosts (per-host catalogue)
+    for host in _hosts():
+        if host == HOST:
+            continue
+        for u in cands:
+            d = await call(u, hdr=_hdr_for(host))
+            its = _extract(d)
+            tried.append({"url": u, "n": len(its), "err": d.get("_http") or d.get("_err")})
+            if its:
+                return {"items": its, "page": page, "via": u, "tried": tried}
     return {"items": [], "page": page, "tried": tried}
 
 
@@ -616,6 +675,18 @@ async def filter_list(query: str, page: int = 1, per: int = 24):
         tried.append(row)
         if its:
             return {"items": its, "page": page, "via": row, "tried": tried}
+    # nothing on this host -> try the same candidates on the other known hosts (per-host catalogue)
+    for host in _hosts():
+        if host == HOST:
+            continue
+        for method, u, payload in cands:
+            d = await call(u, payload, hdr=_hdr_for(host)) if method == "POST" else await call(u, hdr=_hdr_for(host))
+            its = _extract(d)
+            row = {"m": method, "url": u[:140], "n": len(its), "err": d.get("_http") or d.get("_err"),
+                   "sentinel": False, "chan": (payload or {}).get("channelId"), "host": host}
+            tried.append(row)
+            if its:
+                return {"items": its, "page": page, "via": row, "tried": tried}
     return {"items": [], "page": page, "tried": tried}
 
 
@@ -819,6 +890,15 @@ async def browse(type: str = "movie", genre: str = "All", country: str = "All", 
         body.update({"channelId": "2", "country": country if country != "All" else "Japan", "genre": o_genre, "classify": o_lang})
         d = await call(f"{API}/subject/filter", body)
         its = _extract(d)
+    if not its:   # this host has a smaller catalogue -> ask the other known hosts
+        for host in _hosts():
+            if host == HOST:
+                continue
+            d2 = await call(f"{API}/subject/filter", body, hdr=_hdr_for(host))
+            its2 = _extract(d2)
+            if its2:
+                d, its = d2, its2
+                break
     return {"type": type, "items": its, "page": page, "pager": (d.get("data") or {}).get("pager"),
             "_debug": d.get("_http") or d.get("_err")}
 
@@ -828,10 +908,29 @@ async def ranking(id: str = "", page: int = 1, per: int = 24):
     """Most Watched (/ranking-list). With id -> that ranking's titles; without -> the list of rankings."""
     if id:
         d = await call(f"{API}/ranking-list/content?id={quote(id, safe='')}&page={page}&perPage={per}")
-        return {"items": _extract(d), "page": page, "_debug": d.get("_http") or d.get("_err")}
+        its = _extract(d)
+        if not its:   # this host has a smaller catalogue -> ask the other known hosts
+            for host in _hosts():
+                if host == HOST:
+                    continue
+                d2 = await call(f"{API}/ranking-list/content?id={quote(id, safe='')}&page={page}&perPage={per}", hdr=_hdr_for(host))
+                its2 = _extract(d2)
+                if its2:
+                    d, its = d2, its2
+                    break
+        return {"items": its, "page": page, "_debug": d.get("_http") or d.get("_err")}
     # Verified on the live server: GET /ranking-list -> data.rankingList = [{name, id, path}, ...] (TOP Movies, Cinema, Bollywood, South Indian, Hollywood, ...)
     d = await call(f"{API}/ranking-list")
     rl = (d.get("data") or {}).get("rankingList") or []
+    if not rl:
+        for host in _hosts():
+            if host == HOST:
+                continue
+            d2 = await call(f"{API}/ranking-list", hdr=_hdr_for(host))
+            rl2 = (d2.get("data") or {}).get("rankingList") or []
+            if rl2:
+                d, rl = d2, rl2
+                break
     return {"rankings": [{"name": r.get("name"), "id": str(r.get("id")), "path": r.get("path")} for r in rl if isinstance(r, dict) and r.get("id")],
             "_debug": d.get("_http") or d.get("_err")}
 
@@ -847,6 +946,14 @@ async def _frow(title, ch, **kw):
     body.update(kw)
     d = await call(f"{API}/subject/filter", body)
     its = _extract(d)
+    if not its:   # this host has a smaller catalogue -> ask the other known hosts
+        for host in _hosts():
+            if host == HOST:
+                continue
+            d2 = await call(f"{API}/subject/filter", body, hdr=_hdr_for(host))
+            its = _extract(d2)
+            if its:
+                break
     if ch == ANIME_CH:  # anime channel also holds music videos (subjectType 6, "Anime OST") - not wanted in rows
         its = [i for i in its if i.get("type") != 6]
     q = "type=/home/movieFilter&tabId=%s&filterType=%s" % ({"1": "2", "2": "5", "4": "8"}.get(ch, ch), json.dumps(
@@ -899,7 +1006,7 @@ async def tab_page(name: str):
         return c[1]
     secs = []
     if name == "movie":
-        d = await call(f"{API}/tab-operating?tabId=ONEROOM_MOVIE")
+        d = await call_hosts("/tab-operating?tabId=ONEROOM_MOVIE", ok=lambda x: any(s_.get("items") for s_ in _sections(x)))
         seen = set()
         for s_ in _sections(d):   # MovieBox's own rows; the same row (e.g. Trending in Cinema) comes twice -> keep once
             key = (s_["section"], str((s_.get("more") or {}).get("genreTopId") or ""))
@@ -941,7 +1048,7 @@ async def midnight(page: int = 0):
         return JSONResponse({"error": "Midnight (18+) is disabled. Set ENABLE_MIDNIGHT=1 to enable it."}, status_code=403)
     # Verified on the phone scan: /tab-operating?tabId=ONEROOM_MIDNIGHT -> HTTP 200 with ~19 rows.
     # (The old code looked for a "Midnight" tab inside the /home response; that tab does not exist there.)
-    d = await call(f"{API}/tab-operating?tabId=ONEROOM_MIDNIGHT")
+    d = await call_hosts("/tab-operating?tabId=ONEROOM_MIDNIGHT", ok=lambda x: any(s_.get("items") for s_ in _sections(x)))
     secs = [x for x in _sections(d) if x["items"]]
     return {"sections": secs, "tabs": [], "platforms": [], "_debug": d.get("_http") or d.get("_err")}
 
@@ -970,9 +1077,10 @@ def _subjects(o, out, depth=0):
 @app.get("/search")
 async def search(q: str = Query(..., min_length=1), page: int = 1):
     # Same request as the MovieBox website: {keyword, page, perPage:0, subjectType:0}. Pages 1 and 2 are merged.
+    # Every known host is asked too: MovieBox keeps a different catalogue per host, so a title may exist on one only.
     rs = await asyncio.gather(*[
-        call(f"{API}/subject/search", {"keyword": q, "page": p, "perPage": 0, "subjectType": 0})
-        for p in (page, page + 1)
+        call(f"{API}/subject/search", {"keyword": q, "page": p, "perPage": 0, "subjectType": 0}, hdr=_hdr_for(host))
+        for host in _hosts() for p in (page, page + 1)
     ])
     seen, items = set(), []
     for d in rs:
@@ -1020,17 +1128,31 @@ def _subjects_first(q):
     return w[0] if w else q
 
 
+def _has_subject(d):
+    return bool(((d or {}).get("data") or {}).get("subject"))
+
+
 @app.get("/detail/{slug}")
 async def detail(request: Request, slug: str):
     protect.after_detail(request, slug)
     urls = [f"{API}/detail?detailPath={slug}", f"{API}/detail?detailPath={slug}&host={HOST}"]
     d = await call(urls[0])
-    if not (d.get("data") or {}).get("subject"):  # retry with a fresh token, then with the host parameter
-        await ensure_token(True)
-        for u in urls:
-            d = await call(u)
-            if (d.get("data") or {}).get("subject"):
-                break
+    if _has_subject(d):
+        return d
+    # retry with a fresh token, then with the host parameter
+    await ensure_token(True)
+    for u in urls:
+        d = await call(u)
+        if _has_subject(d):
+            return d
+    # still nothing: the host in use has a smaller catalogue (moviebox.ac vs movieboxhd.net) -> ask the other known hosts
+    for host in _hosts():
+        if host == HOST:
+            continue
+        for u in (f"{API}/detail?detailPath={slug}", f"{API}/detail?detailPath={slug}&host={host}"):
+            d = await call(u, hdr=_hdr_for(host))
+            if _has_subject(d):
+                return d
     return d
 
 
@@ -1099,9 +1221,10 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
     dom = dom.rstrip("/")
     ref = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={se}&detailEp={ep}&lang=en"
     _ref["v"] = dom + "/"
-    play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se}&ep={ep}&detailPath={detail_path}"
+    play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se}&ep={ep}&detailPath={detail_path}{SEEP}"
     PH = {"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI,
-          "Accept-Language": "en-IN,en;q=0.9", "X-Request-Lang": "en", **INH, **MB_PLAY_H}
+          "Accept-Language": "en-IN,en;q=0.9", "X-Request-Lang": "en", **INH, **MB_PLAY_H2}
+    PH_DL = {k: v for k, v in PH.items() if k != b"x-fetch-thief1"}   # /subject/download does not use thief1
     _relayed = await _relay_play(subject_id, detail_path, se, ep)
     _via_relay = bool(_relayed)   # stream url was issued to the Space's IP -> only the Space may fetch it
     pr = {}
@@ -1131,7 +1254,7 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
             if (se2, ep2) == (se, ep):
                 continue
             ref2 = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={se2}&detailEp={ep2}&lang=en"
-            play2 = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se2}&ep={ep2}&detailPath={detail_path}"
+            play2 = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se2}&ep={ep2}&detailPath={detail_path}{SEEP}"
             _relayed2 = await _relay_play(subject_id, detail_path, se2, ep2)
             r2 = {}
             if _relayed2:
@@ -1165,7 +1288,7 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
                 _dl = await _relay_download(subject_id, detail_path, used[0], used[1]) or {}
             else:
                 _du = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={used[0]}&detailEp={used[1]}&lang=en"
-                _dl = await call(f"{dom}/wefeed-h5api-bff/subject/download?subjectId={subject_id}&se={used[0]}&ep={used[1]}&detailPath={detail_path}", hdr={**PH, "Referer": _du})
+                _dl = await call(f"{dom}/wefeed-h5api-bff/subject/download?subjectId={subject_id}&se={used[0]}&ep={used[1]}&detailPath={detail_path}", hdr={**PH_DL, "Referer": _du})
             _dsrc = []
             for x in ((_dl.get("data") or {}).get("downloads") or []):
                 if isinstance(x, dict) and x.get("url"):
@@ -1902,8 +2025,8 @@ async def probe(cdn: int = 0, u: str = ""):
                         dom = dom.rstrip("/")
                         it = items[0]
                         ref = f"{dom}/spa/videoPlayPage/movies/{it['detailPath']}?id={it['subjectId']}&type=/movie/detail&detailSe=0&detailEp=0&lang=en"
-                        play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={it['subjectId']}&se=0&ep=0&detailPath={it['detailPath']}"
-                        pr = await call(play, hdr={"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI, **INH, **MB_PLAY_H})
+                        play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={it['subjectId']}&se=0&ep=0&detailPath={it['detailPath']}{SEEP}"
+                        pr = await call(play, hdr={"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI, **INH, **MB_PLAY_H2})
                         pd = pr.get("data") or {}
                         us = [x.get("url") for x in (pd.get("streams") or []) if x.get("url")]
                         test_url = us[0] if us else ""
