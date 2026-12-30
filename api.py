@@ -251,6 +251,10 @@ H.update(json.loads(os.getenv("MB_HEADERS", "{}")))  # extra headers can be supp
 # headers are sent - and the trailing character MUST be a non-breaking space (\u00a0), not a normal space.
 # Also the Referer has to be the exact play-page URL (built in stream()), not just the domain.
 MB_PLAY_H = {b"x-fetc-url": b"h5sec\xa0", b"x-fetch-thief": b"everyday\xa0"}
+# Dec 30 2026: /subject/play now ALSO needs the header x-fetch-thief1 and the query parameter  seep=all
+# (without seep=all the answer is again the 23 s ad clip, even with the headers).
+MB_PLAY_H2 = {**MB_PLAY_H, b"x-fetch-thief1": b"everyday1\xa0"}
+SEEP = "&seep=all"
 _tok = {"v": "", "t": 0}
 _ref = {"v": "https://netfilm.world/"}
 
@@ -1099,9 +1103,10 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
     dom = dom.rstrip("/")
     ref = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={se}&detailEp={ep}&lang=en"
     _ref["v"] = dom + "/"
-    play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se}&ep={ep}&detailPath={detail_path}"
+    play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se}&ep={ep}&detailPath={detail_path}{SEEP}"
     PH = {"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI,
-          "Accept-Language": "en-IN,en;q=0.9", "X-Request-Lang": "en", **INH, **MB_PLAY_H}
+          "Accept-Language": "en-IN,en;q=0.9", "X-Request-Lang": "en", **INH, **MB_PLAY_H2}
+    PH_DL = {k: v for k, v in PH.items() if k != b"x-fetch-thief1"}   # /subject/download does not use thief1
     _relayed = await _relay_play(subject_id, detail_path, se, ep)
     _via_relay = bool(_relayed)   # stream url was issued to the Space's IP -> only the Space may fetch it
     pr = {}
@@ -1131,7 +1136,7 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
             if (se2, ep2) == (se, ep):
                 continue
             ref2 = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={se2}&detailEp={ep2}&lang=en"
-            play2 = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se2}&ep={ep2}&detailPath={detail_path}"
+            play2 = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={subject_id}&se={se2}&ep={ep2}&detailPath={detail_path}{SEEP}"
             _relayed2 = await _relay_play(subject_id, detail_path, se2, ep2)
             r2 = {}
             if _relayed2:
@@ -1165,7 +1170,7 @@ async def stream(request: Request, subject_id: str, detail_path: str, se: int = 
                 _dl = await _relay_download(subject_id, detail_path, used[0], used[1]) or {}
             else:
                 _du = f"{dom}/spa/videoPlayPage/movies/{detail_path}?id={subject_id}&type=/movie/detail&detailSe={used[0]}&detailEp={used[1]}&lang=en"
-                _dl = await call(f"{dom}/wefeed-h5api-bff/subject/download?subjectId={subject_id}&se={used[0]}&ep={used[1]}&detailPath={detail_path}", hdr={**PH, "Referer": _du})
+                _dl = await call(f"{dom}/wefeed-h5api-bff/subject/download?subjectId={subject_id}&se={used[0]}&ep={used[1]}&detailPath={detail_path}", hdr={**PH_DL, "Referer": _du})
             _dsrc = []
             for x in ((_dl.get("data") or {}).get("downloads") or []):
                 if isinstance(x, dict) and x.get("url"):
@@ -1902,8 +1907,8 @@ async def probe(cdn: int = 0, u: str = ""):
                         dom = dom.rstrip("/")
                         it = items[0]
                         ref = f"{dom}/spa/videoPlayPage/movies/{it['detailPath']}?id={it['subjectId']}&type=/movie/detail&detailSe=0&detailEp=0&lang=en"
-                        play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={it['subjectId']}&se=0&ep=0&detailPath={it['detailPath']}"
-                        pr = await call(play, hdr={"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI, **INH, **MB_PLAY_H})
+                        play = f"{dom}/wefeed-h5api-bff/subject/play?subjectId={it['subjectId']}&se=0&ep=0&detailPath={it['detailPath']}{SEEP}"
+                        pr = await call(play, hdr={"User-Agent": UA, "Accept": "application/json", "Referer": ref, "X-Client-Info": XCI, **INH, **MB_PLAY_H2})
                         pd = pr.get("data") or {}
                         us = [x.get("url") for x in (pd.get("streams") or []) if x.get("url")]
                         test_url = us[0] if us else ""
